@@ -10,20 +10,17 @@ from torchvision.transforms import ToTensor
 from einops import repeat
 from einops.layers.torch import Rearrange
 from tqdm import tqdm
-
-class BColors:
-    HEADER = '\033[95m'
-    OKBLUE = '\033[94m'
-    OKCYAN = '\033[96m'
-    OKGREEN = '\033[92m'
-    WARNING = '\033[93m'
-    FAIL = '\033[91m'
-    ENDC = '\033[0m'
-    BOLD = '\033[1m'
-    UNDERLINE = '\033[4m'
-
+from terminal_colors import BColors
 
 class PatchEmbeddingLayer(nn.Module):
+    '''
+    Image to patch embedding
+    Args:
+        image_size: The size of images
+        patch_size: The size of patches
+        dimensions: The embedding dimensions
+        dropout: Dropout rate
+    '''
     def __init__(self, image_size, patch_size, dimensions, dropout):
         super().__init__()
         image_height, image_width, image_channels = image_size
@@ -62,24 +59,36 @@ class PatchEmbeddingLayer(nn.Module):
 
 
 class MultiHeadSelfAttentionBlock(nn.Module):
+    '''
+    Args:
+        dimensions: The embedding dimensions
+        num_heads: Number of attention heads. Default value = 12
+        attn_dropout: Dropout rate. Default value = 0.0
+    '''
     def __init__(self,
                  dimensions,
                  num_heads = 12,
                  attn_dropout = 0.0):
         super().__init__()
         self.norm = nn.LayerNorm(dimensions)
-        self.mutlihead_attn = nn.MultiheadAttention(num_heads= num_heads,
+        self.multihead_attn = nn.MultiheadAttention(num_heads= num_heads,
                                                embed_dim=dimensions,
                                                dropout=attn_dropout,
                                                batch_first=True)
 
     def forward(self, x):
         x = self.norm(x)
-        attn_output, _ = self.mutlihead_attn(x,x,x, need_weights=False)
+        attn_output, _ = self.multihead_attn(x,x,x, need_weights=False)
         return attn_output
 
-
 class Perceptron(nn.Module):
+    '''
+    MLP
+    Args:
+        embedding_dims: The embedding dimensions
+        size: The hidden size
+        dropout: Dropout rate
+    '''
     def __init__(self, embedding_dims, size, dropout):
         super().__init__()
         self.net = nn.Sequential(
@@ -95,6 +104,15 @@ class Perceptron(nn.Module):
 
 
 class TransformerBlock(nn.Module):
+    '''
+    Transformer block
+    Args:
+        dimensions: The embedding dimensions
+        perceptron_drop: The dropout rate for the mlp
+        attn_drop = The dropout rate for the attention layer
+        hidden_size: The hidden size
+        heads: Number of attention heads.
+    '''
     def __init__(self,
                  dimensions = 768,
                  perceptron_drop = 0.1,
@@ -119,6 +137,20 @@ class TransformerBlock(nn.Module):
 
 
 class ViT(nn.Module):
+    '''
+    Vision Transformer
+    Args:
+        image_size: The size of images
+        patch_size: The size of patches
+        dimensions: The embedding dimensions
+        depth: The number of encoders
+        perceptron_drop: The dropout rate for mlp
+        attn_drop: The dropout rate for attention layer
+        emb_drop: The dropout rate for embedding
+        hidden_size: Hidden size
+        heads: The number of heads
+        num_classes: The number of classes for the input images
+    '''
     def __init__(self,
                  image_size,
                  patch_size,
@@ -142,6 +174,7 @@ class ViT(nn.Module):
             heads=heads)
                           for _ in range(depth)]
         self.trans = nn.Sequential(*repeated_layer)
+        # We need to do something when we have 0 layers of transformers. 
         if depth == 0:
             self.trans = Perceptron(
                     embedding_dims=dimensions,
@@ -168,18 +201,16 @@ def train(train_dataloader,
           criterion,
           num_epochs,
           batch_size):
-    val_score = 0
-    num_val_batches = len(val_dataloader)
+    '''
+    Function for training and validating
+    '''
     for epoch in range(num_epochs):
         running_loss = 0.0
         running_accurate = 0
         data_loader = tqdm(train_dataloader, file=sys.stdout)
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
-
-
             optimizer.zero_grad()
-
             outputs = model(inputs)
             loss = criterion(outputs, labels)
             loss.backward()
@@ -189,30 +220,35 @@ def train(train_dataloader,
             running_loss += loss.item()
             data_loader.desc = f'[train epoch {epoch}/{num_epochs}] '\
                 + f'loss: {running_loss/(i+1):.3f}, '\
-                + f'acc: {running_accurate/(batch_size*(i+1)):.3f}, '\
-                + f'val: {val_score/(batch_size*num_val_batches):.3f}'
+                + f'acc: {running_accurate/(batch_size*(i+1)):.3f}'
 
         # Calculate validation score
         running_verification = 0
-        for data in iter(val_dataloader):
+        loss_verification = 0
+        data_loader = tqdm(val_dataloader, file=sys.stdout)
+        for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
             outputs = model(inputs)
             loss = criterion(outputs, labels)
             running_verification += torch.eq(torch.max(outputs, 1)[1], labels).sum()
-        val_score = running_verification
+            loss_verification += loss.item()
+            data_loader.desc = f'[Validation epoch {epoch}/{num_epochs}] '\
+                + f'loss: {loss_verification/(i+1):.3f}, '\
+                + f'acc: {running_verification/(batch_size*(i+1)):.3f}'
 
-def visualize_some_inputs(test_dataloader, device, model, classes):
+
+def print_n_first_inputs(test_dataloader, device, model, classes, n):
     dataiter = iter(test_dataloader)
     images, labels = next(dataiter)
     images = images.to(device)
 
-    print('GroundTruth: ', ' '.join(f'{classes[labels[j]]:5s}' for j in range(4)))
+    print('GroundTruth: ', ' '.join(f'{classes[labels[j]]:5s}' for j in range(n)))
     outputs = model(images)
 
     _, predicted = torch.max(outputs, 1)
 
     print('Predicted: ', ' '.join(f'{classes[predicted[j]]:5s}'
-                                  for j in range(4)))
+                                  for j in range(n)))
 
 def test(test_dataloader, device, model, classes):
     correct_pred = {classname: 0 for classname in classes}
@@ -238,7 +274,7 @@ def test(test_dataloader, device, model, classes):
         print(f'Accuracy for class: {classname:5s} is {accuracy:.1f} %')
 
 
-def get_data(batch_size):
+def get_cifar_data(batch_size):
     # Download training data from open datasets.
     training_data = datasets.CIFAR10(
         root="data",
@@ -267,6 +303,21 @@ def get_data(batch_size):
     return train_dataloader, test_dataloader, val_dataloader, classes
 
 
+def get_image_size(dataloader):
+    image_height = -1
+    image_width = -1
+    image_channels = -1
+    for inputs, _ in dataloader:
+        # [N,C,H,W]
+        batch_size =  inputs.shape
+        image_height = batch_size[2]
+        image_width = batch_size[3]
+        image_channels = batch_size[1]
+        break
+    return image_height, image_width, image_channels
+
+
+
 def main():
     parser = argparse.ArgumentParser(description='Run a visual transformer in python')
     parser.add_argument('--patch-height', type=int, default=16, help='Patch height in pixels')
@@ -277,19 +328,12 @@ def main():
     parser.add_argument('--depth', type=int, default=12, help='Number of transformer blocks to use')
     parser.add_argument('--epochs', type=int, default=12, help='Number of epochs to run')
     parser.add_argument('--heads', type=int, default=12, help='number of heads for transformer')
+    parser.add_argument('--eval', action=argparse.BooleanOptionalAction)
     args = parser.parse_args()
 
-    train_dataloader, test_dataloader, val_dataloader, classes = get_data(args.batch_size)
-    image_height = -1
-    image_width = -1
-    image_channels = -1
-    for inputs, _ in test_dataloader:
-        # [N,C,H,W]
-        batch_size =  inputs.shape
-        image_height = batch_size[2]
-        image_width = batch_size[3]
-        image_channels = batch_size[1]
-        break
+    train_dataloader, test_dataloader, val_dataloader, classes = get_cifar_data(args.batch_size)
+    image_height, image_width, image_channels = get_image_size(test_dataloader)
+
     # Get cpu, gpu or mps device for training.
     device = (
         'cuda'
@@ -308,16 +352,19 @@ def main():
     vit.to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = optim.SGD(vit.parameters(), lr=0.001, momentum=0.9)
-    train(train_dataloader,
-          val_dataloader,
-          device,
-          optimizer,
-          vit,
-          criterion,
-          args.epochs,
-          args.batch_size)
-    print('Finished Training')
-    torch.save(vit.state_dict(), args.path)
+    if not args.eval:
+        train(train_dataloader,
+              val_dataloader,
+              device,
+              optimizer,
+              vit,
+              criterion,
+              args.epochs,
+              args.batch_size)
+        print('Finished Training')
+        torch.save(vit.state_dict(), args.path)
+    else: 
+        vit.load_state_dict(torch.load(args.path))
     test(test_dataloader, device, vit, classes)
 
 if __name__ == '__main__':
