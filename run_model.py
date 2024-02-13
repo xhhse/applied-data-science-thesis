@@ -12,6 +12,19 @@ from einops.layers.torch import Rearrange
 from tqdm import tqdm
 from terminal_colors import BColors
 
+class LogisticRegression(torch.nn.Module):    
+    def __init__(self, n_inputs, n_outputs):
+        super().__init__()
+        self.flatten = Rearrange('N C D -> N (C D)')
+        self.linear = torch.nn.Linear(n_inputs, n_outputs)
+        self.n_outputs = n_outputs
+
+    def forward(self, x):
+        x = self.flatten(x)
+        x = torch.sigmoid(self.linear(x))
+        return x # nn.functional.one_hot(x, num_classes=self.n_outputs) 
+
+
 class PatchEmbeddingLayer(nn.Module):
     '''
     Image to patch embedding
@@ -218,7 +231,7 @@ def train(train_dataloader,
             running_accurate += torch.eq(torch.max(outputs, 1)[1], labels).sum()
 
             running_loss += loss.item()
-            data_loader.desc = f'[train epoch {epoch}/{num_epochs}] '\
+            data_loader.desc = f'[tr. ep.  {epoch+1:>3}/{num_epochs}] '\
                 + f'loss: {running_loss/(i+1):.3f}, '\
                 + f'acc: {running_accurate/(batch_size*(i+1)):.3f}'
 
@@ -232,7 +245,7 @@ def train(train_dataloader,
             loss = criterion(outputs, labels)
             running_verification += torch.eq(torch.max(outputs, 1)[1], labels).sum()
             loss_verification += loss.item()
-            data_loader.desc = f'[Validation epoch {epoch}/{num_epochs}] '\
+            data_loader.desc = f'[val. ep. {epoch+1:>3}/{num_epochs}] '\
                 + f'loss: {loss_verification/(i+1):.3f}, '\
                 + f'acc: {running_verification/(batch_size*(i+1)):.3f}'
 
@@ -329,10 +342,15 @@ def main():
     parser.add_argument('--epochs', type=int, default=12, help='Number of epochs to run')
     parser.add_argument('--heads', type=int, default=12, help='number of heads for transformer')
     parser.add_argument('--eval', action=argparse.BooleanOptionalAction)
+    parser.add_argument('--emb-drop', type=float, default=0.0, help='Dropout in embedding')
+    parser.add_argument('--logreg', action=argparse.BooleanOptionalAction, help='Use logistic regression')
     args = parser.parse_args()
 
     train_dataloader, test_dataloader, val_dataloader, classes = get_cifar_data(args.batch_size)
     image_height, image_width, image_channels = get_image_size(test_dataloader)
+    n_classes = 10
+
+    args = parser.parse_args()
 
     # Get cpu, gpu or mps device for training.
     device = (
@@ -343,29 +361,43 @@ def main():
         else 'cpu'
     )
     print(f'Using {device} device')
-
-    vit = ViT((image_height, image_width, image_channels),
-              (args.patch_height, args.patch_width),
-              args.dimensions,
-              args.depth,
-              heads = args.heads)
-    vit.to(device)
+    if args.logreg:
+        num_patches = (image_height//args.patch_height) * (image_width // args.patch_width)
+        patch = PatchEmbeddingLayer((image_height, image_width, image_channels), (args.patch_height, args.patch_width), args.dimensions, args.emb_drop)
+        log_reg = LogisticRegression((num_patches+1)*args.dimensions, n_classes)
+        if args.depth == 0:
+            model = nn.Sequential(patch, log_reg)
+        else: 
+            assert args.depth == 1,\
+                    f'{BColors.FAIL} Only one layer of attention supported for now. '\
+                    + f'{BColors.ENDC}'
+            model = nn.Sequential(patch, 
+                                  MultiHeadSelfAttentionBlock(args.dimensions),
+                                  log_reg)
+    else:
+        model = ViT((image_height, image_width, image_channels),
+                  (args.patch_height, args.patch_width),
+                  args.dimensions,
+                  args.depth,
+                  heads = args.heads)
+    model.to(device)
     criterion = nn.CrossEntropyLoss()
-    optimizer = optim.SGD(vit.parameters(), lr=0.001, momentum=0.9)
+    optimizer = optim.SGD(model.parameters(), lr=0.001, momentum=0.9)
     if not args.eval:
         train(train_dataloader,
               val_dataloader,
               device,
               optimizer,
-              vit,
+              model,
               criterion,
               args.epochs,
               args.batch_size)
         print('Finished Training')
-        torch.save(vit.state_dict(), args.path)
+        torch.save(model.state_dict(), args.path)
     else: 
-        vit.load_state_dict(torch.load(args.path))
-    test(test_dataloader, device, vit, classes)
+        model.load_state_dict(torch.load(args.path))
+    test(test_dataloader, device, model, classes)
+    # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
 
 if __name__ == '__main__':
     main()

@@ -2,7 +2,7 @@
 import sys
 
 import torch
-from torch import nn
+from torch import dropout, nn
 from torch.utils.data import DataLoader
 from torchvision import datasets
 from torchvision.transforms import ToTensor
@@ -144,6 +144,8 @@ class ViT(nn.Module):
               hidden_size=hidden_size,
               heads=heads) for _ in range(depth)]
             )
+        if depth == 0:
+            self.trans = Perceptron(embedding_dims=embedding_dims,size=hidden_size,dropout=perceptron_drop)
 
         self.classifier = nn.Sequential(
                   nn.LayerNorm(embedding_dims),
@@ -298,7 +300,7 @@ classes = ('plane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse',
 
 import torch.optim as optim
 criterion = nn.CrossEntropyLoss()
-vit = ViT(depth=1)
+vit = ViT(depth=0)
 vit.to(device)
 trained = False
 optimizer = optim.SGD(vit.parameters(), lr=0.001, momentum=0.9)
