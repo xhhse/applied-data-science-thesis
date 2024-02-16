@@ -322,6 +322,8 @@ def get_cifar10_data(batch_size):
     classes = ('plane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse',
            'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
+
+
 def get_cinic10_data(batch_size):
     def un_gz(file_name):
         '''ungz zip file'''
@@ -392,6 +394,19 @@ def get_cinic10_data(batch_size):
     return train_dataloader, test_dataloader, val_dataloader, classes
 
 
+def get_data_set(dataset, batch_size):
+    if dataset == 'fashionmnist':
+        return get_fashionmnist_data(batch_size)
+    elif dataset == 'cifar10':
+        return get_cifar10_data(batch_size)
+    elif dataset == 'cinic10':
+        return get_cinic10_data(batch_size)
+    else:
+        print(f'{BColors.WARNING} Data set {dataset} is not recognized. '\
+                + f'Using cifar10 {BColors.ENDC}')
+        return get_cifar10_data(batch_size)
+
+
 def get_fashionmnist_data(batch_size):
     training_data = datasets.FashionMNIST(
         root="data",
@@ -416,17 +431,6 @@ def get_fashionmnist_data(batch_size):
     classes = datasets.FashionMNIST.classes
     return train_dataloader, test_dataloader, val_dataloader, classes
 
-def get_data_set(dataset, batch_size):
-    if dataset == 'fashionmnist':
-        return get_fashionmnist_data(batch_size)
-    elif dataset == 'cifar10':
-        return get_cifar10_data(batch_size)
-    elif dataset == 'cinic10':
-        return get_cinic10_data(batch_size)
-    else:
-        print(f'{BColors.WARNING} Data set {dataset} is not recognized. '\
-                + f'Using cifar10 {BColors.ENDC}')
-        return get_cifar10_data(batch_size)
 
 def get_image_size(dataloader):
     image_height = -1
@@ -455,11 +459,12 @@ def main():
     parser.add_argument('--eval', action=argparse.BooleanOptionalAction)
     parser.add_argument('--emb-drop', type=float, default=0.0, help='Dropout in embedding')
     parser.add_argument('--logreg', action=argparse.BooleanOptionalAction, help='Use logistic regression')
+    parser.add_argument('--dataset', type=str, default='cifar10', help='Specify data set to use')
     args = parser.parse_args()
 
-    train_dataloader, test_dataloader, val_dataloader, classes = get_cinic_data(args.batch_size)
+    train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
     image_height, image_width, image_channels = get_image_size(test_dataloader)
-    n_classes = 10
+    n_classes = len(classes)
 
     args = parser.parse_args()
 
