@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 import sys
-
 import argparse
 import torch
 from torch import nn, optim
 from torch.utils.data import DataLoader
 from torchvision import datasets
-from torchvision.transforms import ToTensor
+from torchvision.transforms import ToTensor, v2, AutoAugment, AutoAugmentPolicy
 from einops import repeat
 from einops.layers.torch import Rearrange
 from tqdm import tqdm
 from terminal_colors import BColors
+import wget
+import shutil
+import gzip
+import os
+import tarfile
+from torchvision.datasets import ImageFolder
+from torchvision import transforms
 
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
@@ -221,6 +227,7 @@ def train(train_dataloader,
         running_loss = 0.0
         running_accurate = 0
         data_loader = tqdm(train_dataloader, file=sys.stdout)
+        model.train()
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
             optimizer.zero_grad()
@@ -239,6 +246,7 @@ def train(train_dataloader,
         running_verification = 0
         loss_verification = 0
         data_loader = tqdm(val_dataloader, file=sys.stdout)
+        model.eval()
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
             outputs = model(inputs)
@@ -269,6 +277,7 @@ def test(test_dataloader, device, model, classes):
 
     correct = 0
     total = 0
+    model.eval()
     with torch.no_grad():
         for data in test_dataloader:
             inputs, labels = data[0].to(device), data[1].to(device)
@@ -287,16 +296,15 @@ def test(test_dataloader, device, model, classes):
         print(f'Accuracy for class: {classname:5s} is {accuracy:.1f} %')
 
 
-def get_cifar_data(batch_size):
-    # Download training data from open datasets.
+def get_cifar10_data(batch_size):
+    transforms = v2.Compose([AutoAugment(policy=AutoAugmentPolicy.CIFAR10), ToTensor()])
     training_data = datasets.CIFAR10(
         root="data",
         train=True,
         download=True,
-        transform=ToTensor(),
+        transform=transforms,
     )
 
-    # Download test data from open datasets.
     test_data = datasets.CIFAR10(
         root="data",
         train=False,
@@ -314,13 +322,7 @@ def get_cifar_data(batch_size):
     classes = ('plane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse',
            'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
-
-def get_cinic_data(batch_size):
-    print('cinic10')
-    # Download cinic10
-    file_url = 'https://datashare.is.ed.ac.uk/bitstream/handle/10283/3192/CINIC-10.tar.gz'
-    res = requests.get(url=file_url)
-
+def get_cinic10_data(batch_size):
     def un_gz(file_name):
         '''ungz zip file'''
         f_name = file_name.replace(".gz", "")
@@ -341,46 +343,90 @@ def get_cinic_data(batch_size):
             tar.extract(name, root)
         tar.close()
 
-    un_gz("CINIC-10.tar.gz")
-    un_tar("CINIC-10.tar")
-
+    if not os.path.isfile('CINIC-10.tar'):
+        print('Downloading Cinic10 dataset')
+        url = "https://datashare.is.ed.ac.uk/bitstream/handle/10283/3192/CINIC-10.tar.gz"
+        path = ''
+        wget.download(url, path)
+        un_gz("CINIC-10.tar.gz")
+        print('Unziping the dataset')
+        un_tar("CINIC-10.tar")
+        print('Unzip completed')
+    else:
+        if not os.path.exists('./data'):
+            un_tar("CINIC-10.tar")
+    print('File is already downloaded and unziped')
     train_folder = './data/train'
     test_folder = './data/test'
     val_folder = './data/valid'
     cinic_mean = [0.47889522, 0.47227842, 0.43047404]
     cinic_std = [0.24205776, 0.23828046, 0.25874835]
-    data_transforms = {
-        'train': transforms.Compose([
-            transforms.Resize((244, 244)),
-            transforms.RandomRotation(15, ),
-            transforms.RandomCrop(im_dimention),
-            transforms.RandomHorizontalFlip(),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=cinic_mean, std=cinic_std)
-        ]),
-        'valid': transforms.Compose([
-            transforms.Resize((im_dimention, im_dimention)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=cinic_mean, std=cinic_std)
-        ]),
-        'test': transforms.Compose([
-            transforms.Resize((im_dimention, im_dimention)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=cinic_mean, std=cinic_std)
-        ]),
-    }
 
-    train_data = ImageFolder(root=train_folder, transform=transform)
-    test_data = ImageFolder(root=test_folder, transform=transform)
-    val_data = ImageFolder(root=val_folder, transform=transform)
+    transform_train = transforms.Compose([
+        #transforms.RandomCrop(32, padding=1),
+        #transforms.RandomHorizontalFlip(),
+        transforms.ToTensor(),
+        transforms.Normalize(cinic_mean, cinic_std),
+    ])
+    transform_val = transforms.Compose([
+        transforms.ToTensor(),
+        transforms.Normalize(cinic_mean, cinic_std),
+    ])
+
+    transform_test = transforms.Compose([
+        transforms.ToTensor(),
+        transforms.Normalize(cinic_mean, cinic_std),
+    ])
+
+    train_data = ImageFolder(root=train_folder, transform=transform_train)
+    test_data = ImageFolder(root=test_folder, transform=transform_test)
+    val_data = ImageFolder(root=val_folder, transform=transform_val)
+
 
     # Create dataloaders for the Train and Test datasets
-    train_dataloader = DataLoader(training_data, batch_size=batch_size)
-    test_dataloader = DataLoader(test_set, batch_size=batch_size)
-    val_dataloader = DataLoader(val_set, batch_size=batch_size)
+    train_dataloader = DataLoader(train_data, shuffle= True, batch_size=batch_size)
+    test_dataloader = DataLoader(test_data, shuffle= False, batch_size=batch_size)
+    val_dataloader = DataLoader(val_data, shuffle = False, batch_size=batch_size)
     classes = ('airplane', 'automobile', 'bird', 'cat',
                'deer', 'dog', 'frog', 'horse', 'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
+
+
+def get_fashionmnist_data(batch_size):
+    training_data = datasets.FashionMNIST(
+        root="data",
+        train=True,
+        download=True,
+        transform=ToTensor(),
+    )
+    test_data = datasets.FashionMNIST(
+        root="data",
+        train=False,
+        download=True,
+        transform=ToTensor(),
+    )
+    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5])
+
+
+    # Create data loaders.
+    train_dataloader = DataLoader(training_data, batch_size=batch_size)
+    test_dataloader = DataLoader(test_set, batch_size=batch_size)
+    val_dataloader = DataLoader(val_set, batch_size=batch_size)
+
+    classes = datasets.FashionMNIST.classes
+    return train_dataloader, test_dataloader, val_dataloader, classes
+
+def get_data_set(dataset, batch_size):
+    if dataset == 'fashionmnist':
+        return get_fashionmnist_data(batch_size)
+    elif dataset == 'cifar10':
+        return get_cifar10_data(batch_size)
+    elif dataset == 'cinic10':
+        return get_cinic10_data(batch_size)
+    else:
+        print(f'{BColors.WARNING} Data set {dataset} is not recognized. '\
+                + f'Using cifar10 {BColors.ENDC}')
+        return get_cifar10_data(batch_size)
 
 def get_image_size(dataloader):
     image_height = -1
@@ -394,7 +440,6 @@ def get_image_size(dataloader):
         image_channels = batch_size[1]
         break
     return image_height, image_width, image_channels
-
 
 
 def main():
