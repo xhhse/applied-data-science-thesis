@@ -12,7 +12,7 @@ from einops.layers.torch import Rearrange
 from tqdm import tqdm
 from terminal_colors import BColors
 
-class LogisticRegression(torch.nn.Module):    
+class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
         super().__init__()
         self.flatten = Rearrange('N C D -> N (C D)')
@@ -22,7 +22,7 @@ class LogisticRegression(torch.nn.Module):
     def forward(self, x):
         x = self.flatten(x)
         x = torch.sigmoid(self.linear(x))
-        return x # nn.functional.one_hot(x, num_classes=self.n_outputs) 
+        return x # nn.functional.one_hot(x, num_classes=self.n_outputs)
 
 
 class PatchEmbeddingLayer(nn.Module):
@@ -187,7 +187,7 @@ class ViT(nn.Module):
             heads=heads)
                           for _ in range(depth)]
         self.trans = nn.Sequential(*repeated_layer)
-        # We need to do something when we have 0 layers of transformers. 
+        # We need to do something when we have 0 layers of transformers.
         if depth == 0:
             self.trans = Perceptron(
                     embedding_dims=dimensions,
@@ -315,6 +315,72 @@ def get_cifar_data(batch_size):
            'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
 
+def get_cinic_data(batch_size):
+    print('cinic10')
+    # Download cinic10
+    file_url = 'https://datashare.is.ed.ac.uk/bitstream/handle/10283/3192/CINIC-10.tar.gz'
+    res = requests.get(url=file_url)
+
+    def un_gz(file_name):
+        '''ungz zip file'''
+        f_name = file_name.replace(".gz", "")
+        g_file = gzip.GzipFile(file_name)
+        open(f_name, "wb+").write(g_file.read())
+        g_file.close()
+
+    def un_tar(file_name):
+        '''untar zip file'''
+        root = 'data'
+        tar = tarfile.open(file_name)
+        names = tar.getnames()
+        if os.path.isdir(root):
+            pass
+        else:
+            os.mkdir(root)
+        for name in names:
+            tar.extract(name, root)
+        tar.close()
+
+    un_gz("CINIC-10.tar.gz")
+    un_tar("CINIC-10.tar")
+
+    train_folder = './data/train'
+    test_folder = './data/test'
+    val_folder = './data/valid'
+    cinic_mean = [0.47889522, 0.47227842, 0.43047404]
+    cinic_std = [0.24205776, 0.23828046, 0.25874835]
+    data_transforms = {
+        'train': transforms.Compose([
+            transforms.Resize((244, 244)),
+            transforms.RandomRotation(15, ),
+            transforms.RandomCrop(im_dimention),
+            transforms.RandomHorizontalFlip(),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=cinic_mean, std=cinic_std)
+        ]),
+        'valid': transforms.Compose([
+            transforms.Resize((im_dimention, im_dimention)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=cinic_mean, std=cinic_std)
+        ]),
+        'test': transforms.Compose([
+            transforms.Resize((im_dimention, im_dimention)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=cinic_mean, std=cinic_std)
+        ]),
+    }
+
+    train_data = ImageFolder(root=train_folder, transform=transform)
+    test_data = ImageFolder(root=test_folder, transform=transform)
+    val_data = ImageFolder(root=val_folder, transform=transform)
+
+    # Create dataloaders for the Train and Test datasets
+    train_dataloader = DataLoader(training_data, batch_size=batch_size)
+    test_dataloader = DataLoader(test_set, batch_size=batch_size)
+    val_dataloader = DataLoader(val_set, batch_size=batch_size)
+    classes = ('airplane', 'automobile', 'bird', 'cat',
+               'deer', 'dog', 'frog', 'horse', 'ship', 'truck')
+    return train_dataloader, test_dataloader, val_dataloader, classes
 
 def get_image_size(dataloader):
     image_height = -1
@@ -346,7 +412,7 @@ def main():
     parser.add_argument('--logreg', action=argparse.BooleanOptionalAction, help='Use logistic regression')
     args = parser.parse_args()
 
-    train_dataloader, test_dataloader, val_dataloader, classes = get_cifar_data(args.batch_size)
+    train_dataloader, test_dataloader, val_dataloader, classes = get_cinic_data(args.batch_size)
     image_height, image_width, image_channels = get_image_size(test_dataloader)
     n_classes = 10
 
@@ -367,11 +433,11 @@ def main():
         log_reg = LogisticRegression((num_patches+1)*args.dimensions, n_classes)
         if args.depth == 0:
             model = nn.Sequential(patch, log_reg)
-        else: 
+        else:
             assert args.depth == 1,\
                     f'{BColors.FAIL} Only one layer of attention supported for now. '\
                     + f'{BColors.ENDC}'
-            model = nn.Sequential(patch, 
+            model = nn.Sequential(patch,
                                   MultiHeadSelfAttentionBlock(args.dimensions),
                                   log_reg)
     else:
@@ -394,7 +460,7 @@ def main():
               args.batch_size)
         print('Finished Training')
         torch.save(model.state_dict(), args.path)
-    else: 
+    else:
         model.load_state_dict(torch.load(args.path))
     test(test_dataloader, device, model, classes)
     # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
