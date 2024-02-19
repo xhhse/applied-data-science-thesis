@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import sys
+
 import argparse
 import torch
 from torch import nn, optim
@@ -149,6 +150,7 @@ class TransformerBlock(nn.Module):
                 size=hidden_size,
                 dropout=perceptron_drop)
 
+
     def forward(self, x):
         x = self.msa(x) + x
         x = self.mlp(x) + x
@@ -207,7 +209,11 @@ class ViT(nn.Module):
 
     def forward(self, x):
         x = self.patch(x)
-        x = self.trans(x)[:,0]
+        #print('patch', x.shape)
+        x = self.trans(x)
+        self.attn_map = x
+        #print('output', x.shape)
+        x = x[:,0]
         x = self.classifier(x)
         return x
 
@@ -223,15 +229,19 @@ def train(train_dataloader,
     '''
     Function for training and validating
     '''
+    best_score = 1000
     for epoch in range(num_epochs):
         running_loss = 0.0
         running_accurate = 0
         data_loader = tqdm(train_dataloader, file=sys.stdout)
         model.train()
+        attn_map_train = torch.tensor([])
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
             optimizer.zero_grad()
             outputs = model(inputs)
+            # Get attentation map for training set
+            attn_map_train = torch.concat((attn_map_train, model.attn_map[:, 1:, :].to('cpu')), dim = 0)
             loss = criterion(outputs, labels)
             loss.backward()
             optimizer.step()
@@ -247,15 +257,24 @@ def train(train_dataloader,
         loss_verification = 0
         data_loader = tqdm(val_dataloader, file=sys.stdout)
         model.eval()
+        attn_map_val = torch.tensor([])
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
             outputs = model(inputs)
+            # Get attention map for val dataset
+            attn_map_val = torch.concat((attn_map_train, model.attn_map[:, 1:, :].to('cpu')), dim=0)
             loss = criterion(outputs, labels)
             running_verification += torch.eq(torch.max(outputs, 1)[1], labels).sum()
             loss_verification += loss.item()
             data_loader.desc = f'[val. ep. {epoch+1:>3}/{num_epochs}] '\
                 + f'loss: {loss_verification/(i+1):.3f}, '\
                 + f'acc: {running_verification/(batch_size*(i+1)):.3f}'
+        # Save the attention maps with the smallest loss
+        if loss_verification < best_score:
+            best_score = loss_verification/len(data_loader)
+            torch.save(attn_map_train, 'attn_map_train.pt')
+            torch.save(attn_map_val, 'attn_map_val.pt')
+            torch.save(model.state_dict(), 'model.pt')
 
 
 def print_n_first_inputs(test_dataloader, device, model, classes, n):
@@ -279,9 +298,11 @@ def test(test_dataloader, device, model, classes):
     total = 0
     model.eval()
     with torch.no_grad():
+        attn_map_test = torch.tensor([])
         for data in test_dataloader:
             inputs, labels = data[0].to(device), data[1].to(device)
             outputs = model(inputs)
+            attn_map_test = torch.concat((attn_map_test, model.attn_map[:, 1:, :].to('cpu')), dim=0)
             _, predictions = torch.max(outputs, 1)
             total += labels.size(0)
             correct += (predictions == labels).sum().item()
@@ -289,12 +310,12 @@ def test(test_dataloader, device, model, classes):
                 if label == prediction:
                     correct_pred[classes[label]] += 1
                 total_pred[classes[label]] += 1
-
+        torch.save(attn_map_test, 'atten_map_test.pt')
     print(f'Accuracy of the network on the test images: {100 * correct // total} %')
     for classname, correct_count in correct_pred.items():
         accuracy = 100 * float(correct_count) / total_pred[classname]
         print(f'Accuracy for class: {classname:5s} is {accuracy:.1f} %')
-
+    return attn_map_test
 
 def get_cifar10_data(batch_size):
     transforms = v2.Compose([AutoAugment(policy=AutoAugmentPolicy.CIFAR10), ToTensor()])
@@ -304,7 +325,6 @@ def get_cifar10_data(batch_size):
         download=True,
         transform=transforms,
     )
-
     test_data = datasets.CIFAR10(
         root="data",
         train=False,
@@ -322,6 +342,8 @@ def get_cifar10_data(batch_size):
     classes = ('plane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse',
            'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
+
+
 def get_cinic10_data(batch_size):
     def un_gz(file_name):
         '''ungz zip file'''
@@ -382,7 +404,6 @@ def get_cinic10_data(batch_size):
     test_data = ImageFolder(root=test_folder, transform=transform_test)
     val_data = ImageFolder(root=val_folder, transform=transform_val)
 
-
     # Create dataloaders for the Train and Test datasets
     train_dataloader = DataLoader(train_data, shuffle= True, batch_size=batch_size)
     test_dataloader = DataLoader(test_data, shuffle= False, batch_size=batch_size)
@@ -390,7 +411,6 @@ def get_cinic10_data(batch_size):
     classes = ('airplane', 'automobile', 'bird', 'cat',
                'deer', 'dog', 'frog', 'horse', 'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
-
 
 def get_fashionmnist_data(batch_size):
     training_data = datasets.FashionMNIST(
@@ -428,6 +448,7 @@ def get_data_set(dataset, batch_size):
                 + f'Using cifar10 {BColors.ENDC}')
         return get_cifar10_data(batch_size)
 
+
 def get_image_size(dataloader):
     image_height = -1
     image_width = -1
@@ -440,6 +461,7 @@ def get_image_size(dataloader):
         image_channels = batch_size[1]
         break
     return image_height, image_width, image_channels
+
 
 
 def main():
@@ -455,11 +477,13 @@ def main():
     parser.add_argument('--eval', action=argparse.BooleanOptionalAction)
     parser.add_argument('--emb-drop', type=float, default=0.0, help='Dropout in embedding')
     parser.add_argument('--logreg', action=argparse.BooleanOptionalAction, help='Use logistic regression')
+    parser.add_argument('--dataset', type=str, default='cifar10', help='Specify data set to use')
     args = parser.parse_args()
 
-    train_dataloader, test_dataloader, val_dataloader, classes = get_cinic_data(args.batch_size)
+    torch.manual_seed(1)
+    train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
     image_height, image_width, image_channels = get_image_size(test_dataloader)
-    n_classes = 10
+    n_classes = len(classes)
 
     args = parser.parse_args()
 
