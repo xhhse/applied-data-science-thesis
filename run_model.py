@@ -17,6 +17,7 @@ import os
 import tarfile
 from torchvision.datasets import ImageFolder
 from torchvision import transforms
+from view_model import generate_animation
 
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
@@ -195,10 +196,10 @@ class ViT(nn.Module):
         self.trans = nn.Sequential(*repeated_layer)
         # We need to do something when we have 0 layers of transformers.
         if depth == 0:
-            self.trans = Perceptron(
+            self.trans = nn.Sequential(Perceptron(
                     embedding_dims=dimensions,
                     size=hidden_size,
-                    dropout=perceptron_drop)
+                    dropout=perceptron_drop))
 
         self.classifier = nn.Sequential(
                   nn.LayerNorm(dimensions),
@@ -416,6 +417,7 @@ def get_fashionmnist_data(batch_size):
     classes = datasets.FashionMNIST.classes
     return train_dataloader, test_dataloader, val_dataloader, classes
 
+
 def get_data_set(dataset, batch_size):
     if dataset == 'fashionmnist':
         return get_fashionmnist_data(batch_size)
@@ -427,6 +429,7 @@ def get_data_set(dataset, batch_size):
         print(f'{BColors.WARNING} Data set {dataset} is not recognized. '\
                 + f'Using cifar10 {BColors.ENDC}')
         return get_cifar10_data(batch_size)
+
 
 def get_image_size(dataloader):
     image_height = -1
@@ -440,6 +443,19 @@ def get_image_size(dataloader):
         image_channels = batch_size[1]
         break
     return image_height, image_width, image_channels
+
+
+def get_attention(data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
+    images, labels = data
+    images = images.to('cuda')
+    patches = model.patch.forward(images)
+    trans = model.trans
+    weights_for_layers = list()
+    for layer in trans:
+        out, weights = layer.msa.multihead_attn(
+                patches, patches, patches, need_weights=True, average_attn_weights = False)
+        weights_for_layers.append(weights)
+    return weights_for_layers
 
 
 def main():
@@ -509,6 +525,8 @@ def main():
     else:
         model.load_state_dict(torch.load(args.path))
     test(test_dataloader, device, model, classes)
+    att_weights = get_attention(next(iter(test_dataloader)), model)
+    generate_animation(att_weights)
     # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
 
 if __name__ == '__main__':
