@@ -455,9 +455,10 @@ def main():
     parser.add_argument('--eval', action=argparse.BooleanOptionalAction)
     parser.add_argument('--emb-drop', type=float, default=0.0, help='Dropout in embedding')
     parser.add_argument('--logreg', action=argparse.BooleanOptionalAction, help='Use logistic regression')
+    parser.add_argument('--dataset', type=str, default='cifar10', help='Specify data set to use')
     args = parser.parse_args()
 
-    train_dataloader, test_dataloader, val_dataloader, classes = get_cinic_data(args.batch_size)
+    train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
     image_height, image_width, image_channels = get_image_size(test_dataloader)
     n_classes = 10
 
