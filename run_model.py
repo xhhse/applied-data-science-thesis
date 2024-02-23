@@ -17,7 +17,7 @@ import os
 import tarfile
 from torchvision.datasets import ImageFolder
 from torchvision import transforms
-from view_model import generate_animation
+from view_model import generate_animation, generate_videos
 
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
@@ -323,6 +323,8 @@ def get_cifar10_data(batch_size):
     classes = ('plane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse',
            'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
+
+
 def get_cinic10_data(batch_size):
     def un_gz(file_name):
         '''ungz zip file'''
@@ -394,17 +396,27 @@ def get_cinic10_data(batch_size):
 
 
 def get_fashionmnist_data(batch_size):
+    transforms = v2.Compose([
+    v2.RandomResizedCrop(size=(28, 28), antialias=True),
+    v2.RandomHorizontalFlip(p=0.5),
+    ToTensor(),
+    v2.Normalize((0.1307,), (0.3081,))
+    ])
+    test_transforms = v2.Compose([
+        ToTensor(),
+        v2.Normalize((0.1307,), (0.3081,))])
+
     training_data = datasets.FashionMNIST(
         root="data",
         train=True,
         download=True,
-        transform=ToTensor(),
+        transform=transforms,
     )
     test_data = datasets.FashionMNIST(
         root="data",
         train=False,
         download=True,
-        transform=ToTensor(),
+        transform=test_transforms,
     )
     test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5])
 
@@ -445,17 +457,35 @@ def get_image_size(dataloader):
     return image_height, image_width, image_channels
 
 
-def get_attention(data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
-    images, labels = data
+def extract_attention_vit(data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
+    images, _ = data
     images = images.to('cuda')
     patches = model.patch.forward(images)
     trans = model.trans
     weights_for_layers = list()
     for layer in trans:
-        out, weights = layer.msa.multihead_attn(
+        _ , weights = layer.msa.multihead_attn(
                 patches, patches, patches, need_weights=True, average_attn_weights = False)
         weights_for_layers.append(weights)
     return weights_for_layers
+
+
+def extract_attention_logreg(data: torch.Tensor, model: torch.nn.Sequential) -> list[torch.Tensor]:
+    images, _ = data
+    images = images.to('cuda')
+    patches = model[0](images)
+    _, weights = model[1].multihead_attn(
+                patches, patches, patches, need_weights=True, average_attn_weights = False)
+    return [weights]
+
+
+
+def get_attention(data: torch.Tensor, model: ViT|torch.nn.Sequential) -> list[torch.Tensor]:
+    if type(model) == ViT:
+        return extract_attention_vit(data, model)
+    elif type(model) == torch.nn.Sequential:
+        return extract_attention_logreg(data, model)
+    raise ValueError("Must support getting attention from model")
 
 
 def main():
@@ -472,6 +502,7 @@ def main():
     parser.add_argument('--emb-drop', type=float, default=0.0, help='Dropout in embedding')
     parser.add_argument('--logreg', action=argparse.BooleanOptionalAction, help='Use logistic regression')
     parser.add_argument('--dataset', type=str, default='cifar10', help='Specify data set to use')
+    parser.add_argument('--continue-training', action=argparse.BooleanOptionalAction, default=False)
     args = parser.parse_args()
 
     train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
@@ -508,6 +539,9 @@ def main():
                   args.dimensions,
                   args.depth,
                   heads = args.heads)
+
+    if args.continue_training:
+        model.load_state_dict(torch.load(args.path))
     model.to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = optim.SGD(model.parameters(), lr=0.001, momentum=0.9)
@@ -525,8 +559,9 @@ def main():
     else:
         model.load_state_dict(torch.load(args.path))
     test(test_dataloader, device, model, classes)
-    att_weights = get_attention(next(iter(test_dataloader)), model)
-    generate_animation(att_weights)
+    some_data = next(iter(test_dataloader))
+    att_weights = get_attention(some_data, model)
+    generate_videos(some_data[0], att_weights)
     # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
 
 if __name__ == '__main__':
