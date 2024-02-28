@@ -38,4 +38,4 @@ def generate_videos(images, att_weights):
                 ax.set_xlabel(f'i: {i}: rank: {rank.detach().cpu()}')
             fig.tight_layout()
             plt.savefig(f'{root}/{image_index}/{layer_index+1:4d}.png')
-            plt.clf()
+            plt.close()

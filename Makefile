@@ -15,7 +15,7 @@ $(VENV)/bin/activate: requirements.txt
 		$(PIP) install -r requirements.txt
 
 movie:
-		convert /tmp/attention/$(ID)/0.png -filter box -resize 1600x1000 -background \
+		convert /tmp/attention/$(ID)/\ \ \ 0.png -filter box -resize 1600x1000 -background \
 	transparent -gravity center -extent 1600x1000 /tmp/attention/$(ID)/\ \ \ 0.png
 		ffmpeg -framerate 1 -pattern_type glob -i '/tmp/attention/$(ID)/*.png' \
 	-c:v libx264 -pix_fmt yuv420p out_$(ID).mkv

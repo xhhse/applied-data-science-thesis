@@ -18,6 +18,8 @@ import tarfile
 from torchvision.datasets import ImageFolder
 from torchvision import transforms
 from view_model import generate_animation, generate_videos
+from create_cluster import create_cluster
+import matplotlib.pyplot as plt
 
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
@@ -457,9 +459,9 @@ def get_image_size(dataloader):
     return image_height, image_width, image_channels
 
 
-def extract_attention_vit(data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
+def extract_attention_vit(device: str, data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
     images, _ = data
-    images = images.to('cuda')
+    images = images.to(device)
     patches = model.patch.forward(images)
     trans = model.trans
     weights_for_layers = list()
@@ -470,9 +472,9 @@ def extract_attention_vit(data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
     return weights_for_layers
 
 
-def extract_attention_logreg(data: torch.Tensor, model: torch.nn.Sequential) -> list[torch.Tensor]:
+def extract_attention_logreg(device:str, data: torch.Tensor, model: torch.nn.Sequential) -> list[torch.Tensor]:
     images, _ = data
-    images = images.to('cuda')
+    images = images.to(device)
     patches = model[0](images)
     _, weights = model[1].multihead_attn(
                 patches, patches, patches, need_weights=True, average_attn_weights = False)
@@ -480,11 +482,11 @@ def extract_attention_logreg(data: torch.Tensor, model: torch.nn.Sequential) -> 
 
 
 
-def get_attention(data: torch.Tensor, model: ViT|torch.nn.Sequential) -> list[torch.Tensor]:
+def get_attention(device:str, data: torch.Tensor, model: ViT|torch.nn.Sequential) -> list[torch.Tensor]:
     if type(model) == ViT:
-        return extract_attention_vit(data, model)
+        return extract_attention_vit(device, data, model)
     elif type(model) == torch.nn.Sequential:
-        return extract_attention_logreg(data, model)
+        return extract_attention_logreg(device, data, model)
     raise ValueError("Must support getting attention from model")
 
 
@@ -503,6 +505,7 @@ def main():
     parser.add_argument('--logreg', action=argparse.BooleanOptionalAction, help='Use logistic regression')
     parser.add_argument('--dataset', type=str, default='cifar10', help='Specify data set to use')
     parser.add_argument('--continue-training', action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument('--force-cpu', action=argparse.BooleanOptionalAction, default=False)
     args = parser.parse_args()
 
     train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
@@ -519,6 +522,8 @@ def main():
         if torch.backends.mps.is_available()
         else 'cpu'
     )
+    if args.force_cpu == True:
+        device='cpu'
     print(f'Using {device} device')
     if args.logreg:
         num_patches = (image_height//args.patch_height) * (image_width // args.patch_width)
@@ -558,9 +563,15 @@ def main():
         torch.save(model.state_dict(), args.path)
     else:
         model.load_state_dict(torch.load(args.path))
-    test(test_dataloader, device, model, classes)
+    # test(test_dataloader, device, model, classes)
     some_data = next(iter(test_dataloader))
-    att_weights = get_attention(some_data, model)
+    att_weights = get_attention(device, some_data, model)
+    mat = att_weights[0][12][0]
+    plt.imshow(some_data[0][12].squeeze())
+    plt.show()
+    plt.imshow(mat.detach().cpu().numpy())
+    plt.show()
+    create_cluster(mat,'', 5)
     generate_videos(some_data[0], att_weights)
     # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
 
