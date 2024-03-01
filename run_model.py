@@ -6,7 +6,7 @@ from torch import nn, optim
 from torch.utils.data import DataLoader
 from torchvision import datasets
 from torchvision.transforms import ToTensor, v2, AutoAugment, AutoAugmentPolicy
-from einops import repeat
+from einops import repeat, rearrange
 from einops.layers.torch import Rearrange
 from tqdm import tqdm
 from terminal_colors import BColors
@@ -20,6 +20,8 @@ from torchvision import transforms
 from view_model import generate_animation, generate_videos
 from create_cluster import create_cluster
 import matplotlib.pyplot as plt
+import numpy as np
+import random
 
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
@@ -299,6 +301,12 @@ def test(test_dataloader, device, model, classes):
         print(f'Accuracy for class: {classname:5s} is {accuracy:.1f} %')
 
 
+def seed_worker(worker_id):
+    worker_seed = torch.initial_seed() % 2**32
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)
+
+
 def get_cifar10_data(batch_size):
     transforms = v2.Compose([AutoAugment(policy=AutoAugmentPolicy.CIFAR10), ToTensor()])
     training_data = datasets.CIFAR10(
@@ -423,9 +431,12 @@ def get_fashionmnist_data(batch_size):
     test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5])
 
 
+    g = torch.Generator()
+    g.manual_seed(0)
     # Create data loaders.
     train_dataloader = DataLoader(training_data, batch_size=batch_size)
-    test_dataloader = DataLoader(test_set, batch_size=batch_size)
+    test_dataloader = DataLoader(test_set, batch_size=batch_size,
+                                     worker_init_fn=seed_worker, generator=g,)
     val_dataloader = DataLoader(val_set, batch_size=batch_size)
 
     classes = datasets.FashionMNIST.classes
@@ -481,7 +492,6 @@ def extract_attention_logreg(device:str, data: torch.Tensor, model: torch.nn.Seq
     return [weights]
 
 
-
 def get_attention(device:str, data: torch.Tensor, model: ViT|torch.nn.Sequential) -> list[torch.Tensor]:
     if type(model) == ViT:
         return extract_attention_vit(device, data, model)
@@ -507,7 +517,6 @@ def main():
     parser.add_argument('--continue-training', action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument('--force-cpu', action=argparse.BooleanOptionalAction, default=False)
     args = parser.parse_args()
-
     train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
     image_height, image_width, image_channels = get_image_size(test_dataloader)
     n_classes = 10
@@ -563,16 +572,34 @@ def main():
         torch.save(model.state_dict(), args.path)
     else:
         model.load_state_dict(torch.load(args.path))
+
     # test(test_dataloader, device, model, classes)
+
     some_data = next(iter(test_dataloader))
+    plt.imshow(rearrange(some_data[0][12], 'C H W -> H W C'))
+    plt.show()
+    num_height = image_height//args.patch_height
+    num_width = image_width//args.patch_width
+
+    patches = rearrange(some_data[0],
+                        'N C (H P1) (W P2) -> N H W P1 P2 C',
+                        P1=args.patch_height,
+                        P2=args.patch_width)
+    print(patches.size())
+    for w in range(num_width):
+        for h in range(num_height):
+            index = h * num_width + w + 1
+            plt.subplot(num_width, num_height, index)
+            plt.imshow(patches[12][h][w])
+            plt.axis('off')
+    plt.show()
+
     att_weights = get_attention(device, some_data, model)
     mat = att_weights[0][12][0]
-    plt.imshow(some_data[0][12].squeeze())
-    plt.show()
     plt.imshow(mat.detach().cpu().numpy())
     plt.show()
-    create_cluster(mat,'', 5)
-    generate_videos(some_data[0], att_weights)
+    create_cluster(mat,'kmeans', 3)
+    # generate_videos(some_data[0], att_weights)
     # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
 
 if __name__ == '__main__':

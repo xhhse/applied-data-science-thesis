@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
 
 import networkx as nx
-from graphkmeans import GraphKMeans
-from  plt_util import graph_parition_plot
 import matplotlib.pyplot as plt
 import numpy as np
+import torch
 
-def spectral_clustering(adjacency_matrix, k):
+def spectral_clustering(adjacency_matrix: torch.Tensor, k: int):
     pass
 
-def get_closest_distance(nodes, distances: dict[int, int], indices: list[int]):
-    print(type(nodes))
+def get_closest_distance(nodes, distances: dict[int, list[int]], clusters: list[int]):
     best_distances = np.ones(len(nodes))
-    best_distances_index = np.zeros(len(nodes))
     best_distances *= np.inf
+    best_distances_index = np.zeros(len(nodes))
     for n in nodes:
         current_best = best_distances[n]
-        for i in indices:
+        for i in clusters:
             try:
                 current_distance = distances[n][i]
                 if current_distance < current_best:
@@ -47,7 +45,10 @@ def get_start_clusters(graph: nx.Graph, k: int) -> list[int]:
 def graph_kmeans(graph: nx.Graph, k: int) -> list[int]:
     distances = dict(nx.all_pairs_dijkstra_path_length(graph))
     clusters = get_start_clusters(graph, k)
-    for i in range(100):
+    stable = 0
+    trust = 20
+    max_iter = 1000
+    for _i in range(max_iter):
         new_partition = get_closest_distance(graph.nodes, distances, clusters)
         new_clusters = list()
         for c in clusters:
@@ -57,26 +58,33 @@ def graph_kmeans(graph: nx.Graph, k: int) -> list[int]:
             cluster_center = max(page_rank, key=page_rank.get)
             new_clusters.append(cluster_center)
         if sorted(clusters) == sorted(new_clusters):
+            stable += 1
+        else:
+            stable = 0
+        if stable == trust:
             break
         clusters = new_clusters
     return clusters
 
-def create_cluster(adjacency_matrix, technique: str, k: int):
+
+def pr_kmeans_clustering(adjacency_matrix: torch.Tensor, k: int):
+        g = nx.from_numpy_array(1/adjacency_matrix.detach().numpy())
+        distances = dict(nx.all_pairs_dijkstra_path_length(g))
+        clusters = graph_kmeans(g, k)
+        assignment = get_closest_distance(g.nodes(), distances, clusters)
+        colors = np.zeros(len(g.nodes))
+        for i,c in enumerate(assignment):
+            colors[i] = c
+        pos = nx.kamada_kawai_layout(g, weight='weight')
+        nx.draw(g, pos=pos, node_color=assignment, with_labels = True)
+        # plt.savefig('graph_plot.png', dpi=600)
+        plt.show()
+        return assignment
+
+
+def create_cluster(adjacency_matrix: torch.Tensor, technique: str, k: int):
     if technique == 'spectral':
         return spectral_clustering(adjacency_matrix, k)
-    else:
-        # print(adjacency_matrix.detach().numpy())
-        g = nx.from_numpy_array(1/adjacency_matrix.detach().numpy())
-        clusters = graph_kmeans(g, k)
-        print(clusters)
-        colors = np.zeros(len(g.nodes))
-        for c,i in enumerate(clusters):
-            colors[c] = i
-        pos = nx.kamada_kawai_layout(g, weight='weight')
-        nx.draw(g, pos=pos, node_color=colors, with_labels = True)
-        plt.show()
-        g_kmeans = GraphKMeans(g,k, n_iter=100, centrality_method='page_rank')
-        d = g_kmeans.fit()
-        draw = graph_parition_plot(g,d)
-        draw.draw_graph_partition()
+    elif technique=='kmeans':
+        return pr_kmeans_clustering(adjacency_matrix, k)
 
