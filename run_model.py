@@ -333,6 +333,8 @@ def test(test_dataloader, device, model, classes):
     wandb.log({'class_acc': class_dict})
 
 def get_cifar10_data(batch_size):
+    generator = torch.Generator()
+    generator.manual_seed(0)
     transforms = v2.Compose([AutoAugment(policy=AutoAugmentPolicy.CIFAR10), ToTensor()])
     training_data = datasets.CIFAR10(
         root="data",
@@ -347,7 +349,7 @@ def get_cifar10_data(batch_size):
         download=True,
         transform=ToTensor(),
     )
-    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5])
+    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5], generator=generator)
 
 
     # Create data loaders.
@@ -504,9 +506,11 @@ def get_flower_data(batch_size):
 
 
 def get_fashionmnist_data(batch_size):
+    generator = torch.Generator()
+    generator.manual_seed(0)
     transforms = v2.Compose([
-    v2.RandomResizedCrop(size=(28, 28), antialias=True),
-    v2.RandomHorizontalFlip(p=0.5),
+    #v2.RandomResizedCrop(size=(28, 28), antialias=True),
+    #v2.RandomHorizontalFlip(p=0.5),
     ToTensor(),
     v2.Normalize((0.1307,), (0.3081,))
     ])
@@ -526,7 +530,7 @@ def get_fashionmnist_data(batch_size):
         download=True,
         transform=test_transforms,
     )
-    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5])
+    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5], generator=generator)
 
 
     # Create data loaders.
