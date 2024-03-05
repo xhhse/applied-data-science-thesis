@@ -442,7 +442,6 @@ def get_fashionmnist_data(batch_size):
     classes = datasets.FashionMNIST.classes
     return train_dataloader, test_dataloader, val_dataloader, classes
 
-
 def get_data_set(dataset, batch_size):
     if dataset == 'fashionmnist':
         return get_fashionmnist_data(batch_size)
@@ -519,7 +518,7 @@ def main():
     args = parser.parse_args()
     train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
     image_height, image_width, image_channels = get_image_size(test_dataloader)
-    n_classes = 10
+    n_classes = len(classes)
 
     args = parser.parse_args()
 
