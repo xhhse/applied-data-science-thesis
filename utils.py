@@ -3,10 +3,10 @@ import sys
 import json
 import pickle
 import random
-
 import torch
 from tqdm import tqdm
-
+from PIL import Image, ImageDraw
+import numpy as np
 import matplotlib.pyplot as plt
 
 
@@ -93,8 +93,8 @@ def plot_data_loader_image(data_loader):
             label = labels[i].item()
             plt.subplot(1, plot_num, i+1)
             plt.xlabel(class_indices[str(label)])
-            plt.xticks([])  # 去掉x轴的刻度
-            plt.yticks([])  # 去掉y轴的刻度
+            plt.xticks([])
+            plt.yticks([])
             plt.imshow(img.astype('uint8'))
         plt.show()
 
@@ -182,4 +182,16 @@ def confusion_matrix(preds, labels, conf_matrix):
         conf_matrix[p, t] += 1
     return conf_matrix
 
+def highlight_grid(image, grid_indexes, grid_size=14):
+    if not isinstance(grid_size, tuple):
+        grid_size = (grid_size, grid_size)
 
+    W, H = image.size
+    h = H / grid_size[0]
+    w = W / grid_size[1]
+    image = image.copy()
+    for grid_index in grid_indexes:
+        x, y = np.unravel_index(grid_index, (grid_size[0], grid_size[1]))
+        a = ImageDraw.ImageDraw(image)
+        a.rectangle([(y * w, x * h), (y * w + w, x * h + h)], fill=None, outline='red', width=2)
+    return image
