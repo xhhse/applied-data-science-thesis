@@ -724,9 +724,10 @@ def main():
             mask = attn_maps[i,1:, 1:][args.query_id].reshape(grid_size)
             mask = Image.fromarray(mask).resize((image.size))
             ax2.imshow(highlight_img)
-            ax2.imshow(mask/np.max(mask), alpha=0.4, cmap='rainbow')
+            ax2.imshow(mask/np.max(mask), alpha=0.5, cmap='jet')
             ax2.set_title(f"Head: {i}")
             ax2.axis('off')
+        fig3.colorbar(ax2)
         plt.show()
 
     else:
