@@ -17,12 +17,14 @@ import tarfile
 from torchvision.datasets import ImageFolder
 from torchvision import transforms
 from view_model import generate_animation, generate_videos
-from utils import read_split_data, highlight_grid
+from utils import read_split_data, highlight_grid, plot_confusion_matrix
 from my_dataset import MyDataSet
 import wandb
 from PIL import Image
 import numpy as np
+from sklearn.metrics import confusion_matrix
 import matplotlib.pyplot as plt
+
 
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
@@ -33,7 +35,8 @@ class LogisticRegression(torch.nn.Module):
 
     def forward(self, x):
         x = self.flatten(x)
-        x = torch.sigmoid(self.linear(x))
+        x = nn.functional.softmax(self.linear(x), 1)
+        # x = torch.sigmoid(self.linear(x))
         return x # nn.functional.one_hot(x, num_classes=self.n_outputs)
 
 
@@ -241,7 +244,6 @@ def train(train_dataloader,
     wandb.watch(model, log = 'all')
     best_score = 0
     epoch_log = {}
-    best_model = {}
     for epoch in range(num_epochs):
         running_loss = 0.0
         running_accurate = 0
@@ -314,11 +316,15 @@ def test(test_dataloader, device, model, classes, type):
     correct = 0
     total = 0
     model.eval()
+    true_label = []
+    pred_label = []
     with torch.no_grad():
         for data in test_dataloader:
             inputs, labels = data[0].to(device), data[1].to(device)
             outputs = model(inputs)
+            true_label.extend(labels.cpu().numpy())
             _, predictions = torch.max(outputs, 1)
+            pred_label.extend(predictions.cpu().numpy())
             total += labels.size(0)
             correct += (predictions == labels).sum().item()
             for label, prediction in zip(labels, predictions):
@@ -328,14 +334,23 @@ def test(test_dataloader, device, model, classes, type):
 
     if type == 'train':
         wandb.log({'Test Accuracy': correct / total})
-    print(f'Accuracy of the network on the test images: {100 * correct // total} %')
+    print(f'Accuracy of the network on the test images: {100 * correct / total: .3f} %')
     class_dict = {}
     for classname, correct_count in correct_pred.items():
         accuracy = 100 * float(correct_count) / total_pred[classname]
-        print(f'Accuracy for class: {classname:5s} is {accuracy:.1f} %')
+        print(f'Accuracy for class: {classname:5s} is {accuracy:.2f} %')
         class_dict[classname] = accuracy
     if type == 'train':
         wandb.log({'class_acc': class_dict})
+
+    cf_matrix = confusion_matrix(true_label, pred_label)
+    plot_confusion_matrix(conf_mat=cf_matrix,
+                          colorbar=True,
+                          show_absolute=True,
+                          show_normed=True,
+                          class_names=list(classes),
+                          hide_ticks=False)
+    plt.show()
 
 def get_cifar10_data(batch_size, type):
     generator = torch.Generator()
@@ -476,7 +491,8 @@ def get_flower_data(batch_size, type):
             train_images_path, train_images_label, val_images_path, val_images_label, test_images_path, \
                 test_images_label = read_split_data(
                 data_path)
-
+            torch.save(test_images_path, 'test_image.pth')
+            torch.save(test_images_label, 'test_label.pth')
 
             # Training set
             train_dataset = MyDataSet(images_path=train_images_path,
@@ -645,13 +661,14 @@ def main():
         else 'cpu'
     )
     print(f'Using {device} device')
-    if args.process == 'analyze':
+    if args.process == 'analyze' or args.process == 'eval':
         image = Image.open(args.img)
         transforms, classes = get_data_set(args.dataset, args.batch_size, type = 'analyze')
         input_tensor = transforms(image).unsqueeze(0).to(device)
         image_height = input_tensor.shape[2]
         image_width = input_tensor.shape[3]
         image_channels = input_tensor.shape[1]
+
     else:
         train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size, type = 'train')
         image_height, image_width, image_channels = get_image_size(test_dataloader)
@@ -669,7 +686,7 @@ def main():
                     f'{BColors.FAIL} Only one layer of attention supported for now. '\
                     + f'{BColors.ENDC}'
             model = nn.Sequential(patch,
-                                  MultiHeadSelfAttentionBlock(args.dimensions),
+                                  MultiHeadSelfAttentionBlock(args.dimensions, num_heads=args.heads),
                                   log_reg)
     else:
         model = ViT((image_height, image_width, image_channels),
@@ -688,15 +705,48 @@ def main():
     if args.process == 'eval':
         model.load_state_dict(torch.load(args.path))
         test(test_dataloader, device, model, classes, type=args.process)
+    elif args.process == 'find_image':
+        model.load_state_dict(torch.load(args.path))
+        image_path = torch.load('test_image.pth')
+        image_label = torch.load('test_label.pth')
+        best_image_file = ''
+        best_image_prob = 0
+        best_image_file = ''
+        worst_image_prob = 0
+        best_pred = []
+        worst_pred = []
+        for i in range(len(image_path)):
+            img = Image.open(image_path[i])
+            input_tensor = transforms(img).unsqueeze(0).to(device)
+            with torch.no_grad():
+                out = model(input_tensor)[0]
+                # prob = torch.nn.functional.softmax(out, dim=0)
+                pred_prob, pred_label = torch.max(out, 0)
+                if image_label[i] == 3:
+                    if pred_label.item() == image_label[i]:
+                        if pred_prob.item() > best_image_prob:
+                            best_image_prob = pred_prob.item()
+                            best_image_file = image_path[i]
+                            best_pred = out
+                if image_label[i] == 4:
+                    if pred_label.item() != image_label[i]:
+                        prob_diff = np.abs(pred_prob.item()-out[image_label[i]].item())
+                        if prob_diff > worst_image_prob:
+                            worst_image_file = image_path[i]
+                            worst_image_prob = prob_diff
+                            worst_pred = out
+        print('The worst image:', worst_image_file, worst_pred)
+        print('The best image', best_image_file, best_pred)
+
     elif args.process == 'analyze':
         model.load_state_dict(torch.load(args.path))
         with torch.no_grad():
-            out = model(input_tensor)[0]
-            prob = torch.nn.functional.softmax(out, dim = 0)
+            prob = model(input_tensor)[0]
             for i in range(len(prob)):
-                print(f'The probability for {classes[i]}: {prob[i] * 100:.3f}%')
+                print(f'The probability for {classes[i]}: {prob[i] * 100:.6f}%')
 
         att_weights = get_attention(device, input_tensor, model)[0].squeeze()
+        print(att_weights.shape)
         grid_size = (int(image_height / args.patch_height), int(image_width / args.patch_width))
         # Plot heatmap
         fig1 = plt.figure(figsize=(12, 8))
@@ -727,7 +777,6 @@ def main():
             ax2.imshow(mask/np.max(mask), alpha=0.5, cmap='jet')
             ax2.set_title(f"Head: {i}")
             ax2.axis('off')
-        fig3.colorbar(ax2)
         plt.show()
 
     else:
