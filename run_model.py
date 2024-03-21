@@ -788,7 +788,7 @@ def main():
         image_channels = input_tensor.shape[1]
 
     else:
-        train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size, operation = 'train')
+        train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
         image_height, image_width, image_channels = get_image_size(test_dataloader)
 
     n_classes = len(classes)
