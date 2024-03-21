@@ -427,7 +427,7 @@ def get_classes_transforms(data_set):
     return comp_trans['train'], classes
 
 
-def get_cifar10_data(batch_size, operation):
+def get_cifar10_data(batch_size):
     generator = torch.Generator()
     generator.manual_seed(0)
     composed_transforms = get_transforms('cifar10')
@@ -477,7 +477,7 @@ def un_tar(file_name):
     tar.close()
 
 
-def get_cinic10_data(batch_size, operation):
+def get_cinic10_data(batch_size):
     if not os.path.isfile('CINIC-10.tar'):
         print('Downloading Cinic10 dataset')
         url = "https://datashare.is.ed.ac.uk/bitstream/handle/10283/3192/CINIC-10.tar.gz"
@@ -509,7 +509,7 @@ def get_cinic10_data(batch_size, operation):
 
     return train_dataloader, test_dataloader, val_dataloader, classes
 
-def get_flower_data(batch_size, operation):
+def get_flower_data(batch_size):
     data_transform = get_transforms('flower')
     classes = get_classes('flower')
     data_path = './data/flower_photos'
@@ -580,7 +580,7 @@ def get_flower_data(batch_size, operation):
     return train_dataloader, test_dataloader, val_dataloader, classes
 
 
-def get_fashionmnist_data(batch_size, operation):
+def get_fashionmnist_data(batch_size):
     generator = torch.Generator()
     generator.manual_seed(0)
     composed_transforms = get_transforms('fashionmnist')
@@ -609,19 +609,19 @@ def get_fashionmnist_data(batch_size, operation):
     return train_dataloader, test_dataloader, val_dataloader, classes
 
 
-def get_data_set(dataset, batch_size, operation = 'train'):
+def get_data_set(dataset, batch_size):
     if dataset == 'fashionmnist':
-        return get_fashionmnist_data(batch_size, operation)
+        return get_fashionmnist_data(batch_size)
     elif dataset == 'cifar10':
-        return get_cifar10_data(batch_size, operation)
+        return get_cifar10_data(batch_size)
     elif dataset == 'cinic10':
-        return get_cinic10_data(batch_size, operation)
+        return get_cinic10_data(batch_size)
     elif dataset == 'flower':
-        return get_flower_data(batch_size, operation)
+        return get_flower_data(batch_size)
     else:
         print(f'{BColors.WARNING} Data set {dataset} is not recognized. '\
                 + f'Using cifar10 {BColors.ENDC}')
-        return get_cifar10_data(batch_size, '')
+        return get_cifar10_data(batch_size)
 
 def get_image_size(dataloader):
     image_height = -1
