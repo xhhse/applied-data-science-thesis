@@ -18,8 +18,9 @@ import tarfile
 from torchvision.datasets import ImageFolder
 from torchvision import transforms
 from view_model import generate_animation, generate_videos
-from create_cluster import create_cluster
-import matplotlib.pyplot as plt
+from utils import read_split_data
+from my_dataset import MyDataSet
+import wandb
 
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
@@ -222,15 +223,29 @@ def train(train_dataloader,
           model,
           criterion,
           num_epochs,
-          batch_size):
+          batch_size,
+          save_path,
+          project_name):
     '''
     Function for training and validating
     '''
+    wandb.init(project= project_name)
+    wandb.watch_called = False
+    config = wandb.config
+    config.learning_rate = 0.001
+    config.batch_size = batch_size
+    config.epochs = num_epochs
+    config.log_interval = 10
+    wandb.watch(model, log = 'all')
+    best_score = 0
+    epoch_log = {}
+    best_model = {}
     for epoch in range(num_epochs):
         running_loss = 0.0
         running_accurate = 0
         data_loader = tqdm(train_dataloader, file=sys.stdout)
         model.train()
+
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
             optimizer.zero_grad()
@@ -244,7 +259,8 @@ def train(train_dataloader,
             data_loader.desc = f'[tr. ep.  {epoch+1:>3}/{num_epochs}] '\
                 + f'loss: {running_loss/(i+1):.3f}, '\
                 + f'acc: {running_accurate/(batch_size*(i+1)):.3f}'
-
+        train_acc = running_accurate/(batch_size*(i+1))
+        train_loss = running_loss/(i+1)
         # Calculate validation score
         running_verification = 0
         loss_verification = 0
@@ -259,7 +275,22 @@ def train(train_dataloader,
             data_loader.desc = f'[val. ep. {epoch+1:>3}/{num_epochs}] '\
                 + f'loss: {loss_verification/(i+1):.3f}, '\
                 + f'acc: {running_verification/(batch_size*(i+1)):.3f}'
+        val_acc = running_verification/(batch_size*(i+1))
+        val_loss = loss_verification/(i+1)
+        if val_acc > best_score:
+            best_score = val_acc
+            torch.save(model.state_dict(), save_path)
+            best_model = model.state_dict()
+            best_epoch = epoch
+            print('Save weights for the model')
 
+        epoch_log[epoch] = {'train_acc': train_acc, 'train_loss': train_loss,
+         'val_acc': val_acc, 'val_loss': val_loss}
+
+        wandb.log({'train_acc': train_acc, 'train_loss': train_loss,
+         'val_acc': val_acc, 'val_loss': val_loss})
+    modelname = 'best_model_epoch_'+str(best_epoch)
+    wandb.log({'epoch_log': epoch_log, modelname: best_model})
 
 def print_n_first_inputs(test_dataloader, device, model, classes, n):
     dataiter = iter(test_dataloader)
@@ -292,14 +323,18 @@ def test(test_dataloader, device, model, classes):
                 if label == prediction:
                     correct_pred[classes[label]] += 1
                 total_pred[classes[label]] += 1
-
+    wandb.log({'Test Accuracy': correct / total})
     print(f'Accuracy of the network on the test images: {100 * correct // total} %')
+    class_dict = {}
     for classname, correct_count in correct_pred.items():
         accuracy = 100 * float(correct_count) / total_pred[classname]
         print(f'Accuracy for class: {classname:5s} is {accuracy:.1f} %')
-
+        class_dict[classname] = accuracy
+    wandb.log({'class_acc': class_dict})
 
 def get_cifar10_data(batch_size):
+    generator = torch.Generator()
+    generator.manual_seed(0)
     transforms = v2.Compose([AutoAugment(policy=AutoAugmentPolicy.CIFAR10), ToTensor()])
     training_data = datasets.CIFAR10(
         root="data",
@@ -314,7 +349,7 @@ def get_cifar10_data(batch_size):
         download=True,
         transform=ToTensor(),
     )
-    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5])
+    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5], generator=generator)
 
 
     # Create data loaders.
@@ -326,28 +361,26 @@ def get_cifar10_data(batch_size):
            'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
 
+def un_gz(file_name):
+    '''ungz zip file'''
+    f_name = file_name.replace(".gz", "")
+    g_file = gzip.GzipFile(file_name)
+    open(f_name, "wb+").write(g_file.read())
+    g_file.close()
 
+def un_tar(file_name):
+    '''untar zip file'''
+    root = 'data'
+    tar = tarfile.open(file_name)
+    names = tar.getnames()
+    if os.path.isdir(root):
+        pass
+    else:
+        os.mkdir(root)
+    for name in names:
+        tar.extract(name, root)
+    tar.close()
 def get_cinic10_data(batch_size):
-    def un_gz(file_name):
-        '''ungz zip file'''
-        f_name = file_name.replace(".gz", "")
-        g_file = gzip.GzipFile(file_name)
-        open(f_name, "wb+").write(g_file.read())
-        g_file.close()
-
-    def un_tar(file_name):
-        '''untar zip file'''
-        root = 'data'
-        tar = tarfile.open(file_name)
-        names = tar.getnames()
-        if os.path.isdir(root):
-            pass
-        else:
-            os.mkdir(root)
-        for name in names:
-            tar.extract(name, root)
-        tar.close()
-
     if not os.path.isfile('CINIC-10.tar'):
         print('Downloading Cinic10 dataset')
         url = "https://datashare.is.ed.ac.uk/bitstream/handle/10283/3192/CINIC-10.tar.gz"
@@ -396,11 +429,88 @@ def get_cinic10_data(batch_size):
                'deer', 'dog', 'frog', 'horse', 'ship', 'truck')
     return train_dataloader, test_dataloader, val_dataloader, classes
 
+def get_flower_data(batch_size):
+    data_path = './data/flower_photos'
+    if not os.path.isfile('./data/flower_photos.tgz'):
+        print('Downloading Flower dataset')
+        url = 'https://storage.googleapis.com/download.tensorflow.org/example_images/flower_photos.tgz'
+        path = './data'
+        wget.download(url, path)
+        # un_gz("flower_data.tar.gz")
+        # print('Unziping the dataset')
+        file_path = os.path.join(path, "flower_photos.tgz")
+        un_tar(file_path)
+        print('Unzip completed')
+    else:
+        if not os.path.exists(data_path):
+            un_tar("flower_photos.tgz")
+    print('File is already downloaded and unziped')
+
+    mean = [0.46545458, 0.4257078, 0.3047903]
+    std = [0.297482, 0.26868078, 0.29245248]
+
+    train_images_path, train_images_label, val_images_path, val_images_label, test_images_path, test_images_label = read_split_data(
+        data_path)
+
+    data_transform = {
+        "train": transforms.Compose([transforms.RandomResizedCrop(224),
+                                     transforms.RandomHorizontalFlip(),
+                                     transforms.ToTensor(),
+                                     transforms.Normalize(mean, std)]),
+        "val": transforms.Compose([transforms.Resize(256),
+                                   transforms.CenterCrop(224),
+                                   transforms.ToTensor(),
+                                   transforms.Normalize(mean, std)]),
+        "test": transforms.Compose([transforms.Resize(256),
+                                    transforms.CenterCrop(224),
+                                    transforms.ToTensor(),
+                                    transforms.Normalize(mean, std)])}
+
+    # Training set
+    train_dataset = MyDataSet(images_path=train_images_path,
+                              images_class=train_images_label,
+                              transform=data_transform["train"])
+
+    # Validation set
+    val_dataset = MyDataSet(images_path=val_images_path,
+                            images_class=val_images_label,
+                            transform=data_transform["val"])
+
+    # Test set
+    test_dataset = MyDataSet(images_path=test_images_path,
+                             images_class=test_images_label,
+                             transform=data_transform["test"])
+    nw = min([os.cpu_count(), batch_size if batch_size > 1 else 0, 8])  # number of workers
+    print('Using {} dataloader workers every process'.format(nw))
+    train_dataloader = torch.utils.data.DataLoader(train_dataset,
+                                                   batch_size=batch_size,
+                                                   shuffle=True,
+                                                   pin_memory=True,
+                                                   num_workers=nw,
+                                                   collate_fn=train_dataset.collate_fn)
+
+    val_dataloader = torch.utils.data.DataLoader(val_dataset,
+                                                 batch_size=batch_size,
+                                                 shuffle=False,
+                                                 pin_memory=True,
+                                                 num_workers=nw,
+                                                 collate_fn=val_dataset.collate_fn)
+    test_dataloader = torch.utils.data.DataLoader(test_dataset,
+                                                  batch_size=batch_size,
+                                                  shuffle=False,
+                                                  pin_memory=True,
+                                                  num_workers=nw,
+                                                  collate_fn=val_dataset.collate_fn)
+    classes = ('daisy', 'dandelion', 'roses', 'sunflowers', 'tulips')
+    return train_dataloader, test_dataloader, val_dataloader, classes
+
 
 def get_fashionmnist_data(batch_size):
+    generator = torch.Generator()
+    generator.manual_seed(0)
     transforms = v2.Compose([
-    v2.RandomResizedCrop(size=(28, 28), antialias=True),
-    v2.RandomHorizontalFlip(p=0.5),
+    #v2.RandomResizedCrop(size=(28, 28), antialias=True),
+    #v2.RandomHorizontalFlip(p=0.5),
     ToTensor(),
     v2.Normalize((0.1307,), (0.3081,))
     ])
@@ -420,7 +530,7 @@ def get_fashionmnist_data(batch_size):
         download=True,
         transform=test_transforms,
     )
-    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5])
+    test_set, val_set = torch.utils.data.random_split(test_data, [0.5, 0.5], generator=generator)
 
 
     # Create data loaders.
@@ -438,6 +548,8 @@ def get_data_set(dataset, batch_size):
         return get_cifar10_data(batch_size)
     elif dataset == 'cinic10':
         return get_cinic10_data(batch_size)
+    elif dataset == 'flower':
+        return get_flower_data(batch_size)
     else:
         print(f'{BColors.WARNING} Data set {dataset} is not recognized. '\
                 + f'Using cifar10 {BColors.ENDC}')
@@ -480,8 +592,7 @@ def extract_attention_logreg(device:str, data: torch.Tensor, model: torch.nn.Seq
     return [weights]
 
 
-
-def get_attention(device:str, data: torch.Tensor, model: ViT|torch.nn.Sequential) -> list[torch.Tensor]:
+def get_attention(data, model):
     if type(model) == ViT:
         return extract_attention_vit(device, data, model)
     elif type(model) == torch.nn.Sequential:
@@ -504,7 +615,8 @@ def main():
     parser.add_argument('--logreg', action=argparse.BooleanOptionalAction, help='Use logistic regression')
     parser.add_argument('--dataset', type=str, default='cifar10', help='Specify data set to use')
     parser.add_argument('--continue-training', action=argparse.BooleanOptionalAction, default=False)
-    parser.add_argument('--force-cpu', action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument('--project', type=str, default='proj_cifar10', help='Specify project name to wandb')
+
     args = parser.parse_args()
 
     train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
@@ -557,9 +669,11 @@ def main():
               model,
               criterion,
               args.epochs,
-              args.batch_size)
+              args.batch_size,
+              args.path,
+              args.project)
         print('Finished Training')
-        torch.save(model.state_dict(), args.path)
+        #torch.save(model.state_dict(), args.path)
     else:
         model.load_state_dict(torch.load(args.path))
     # test(test_dataloader, device, model, classes)
