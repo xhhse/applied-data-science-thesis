@@ -3,16 +3,10 @@ import sys
 import argparse
 import torch
 from torch import nn, optim
-from torch.utils.data import DataLoader
-from torchvision import datasets
-from torchvision.transforms import ToTensor, v2, AutoAugment, AutoAugmentPolicy, ToPILImage
-from einops import repeat, rearrange
-from utils import read_split_data, highlight_grid, plot_confusion_matrix
-from einops.layers.torch import Rearrange
+from einops import rearrange
+from utils import highlight_grid, plot_confusion_matrix
 from tqdm import tqdm
-from torchvision.datasets import ImageFolder
 from torchvision import transforms
-from view_model import generate_animation, generate_videos, visualize_patches
 from create_cluster import create_cluster
 import matplotlib.pyplot as plt
 import numpy as np
