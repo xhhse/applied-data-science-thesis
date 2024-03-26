@@ -27,6 +27,7 @@ import wandb
 from PIL import Image
 import numpy as np
 from sklearn.metrics import confusion_matrix
+from sklearn.cluster import KMeans
 import matplotlib.pyplot as plt
 
 
@@ -650,7 +651,7 @@ def extract_attention_vit(device: str, data: torch.Tensor, model: ViT) -> list[t
 
 
 def extract_attention_logreg(device:str, data: torch.Tensor, model: torch.nn.Sequential) -> list[torch.Tensor]:
-    images = data
+    images, _ = data
     images = images.to(device)
     patches = model[0](images)
     _, weights = model[1].multihead_attn(
@@ -885,14 +886,6 @@ def main():
     print(torch.max(mat.cpu()))
     print(torch.min(mat.cpu()))
     # TODO: set return type of create_cluster
-    embeddings = create_cluster(mat.cpu(),'sdp', 3, f'./images/{0}/cluster_{0}.png')
-    fig = plt.figure()
-    ax = fig.add_subplot(projection='3d')
-    ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings])
-    ax.set_xlabel('0th dim')
-    ax.set_ylabel('1st dim')
-    ax.set_zlabel('2nd dim')
-    plt.show()
     labels = some_data[1]
     pred = model(some_data[0].to(device))
     # scores = list()
@@ -904,6 +897,33 @@ def main():
     # plt.plot(range(1,10), scores)
     # plt.title("Best image clustering result")
     # plt.show()
+    m = len(embeddings[0])
+    if m == 2:
+        fig = plt.figure()
+        ax = fig.add_subplot()
+        ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings])
+        ax.set_xlabel('0th dim')
+        ax.set_ylabel('1st dim')
+        plt.show()
+    else:
+        fig = plt.figure()
+        ax = fig.add_subplot(projection='3d')
+        ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings])
+        ax.set_xlabel('0th dim')
+        ax.set_ylabel('1st dim')
+        ax.set_zlabel('2nd dim')
+        plt.show()
+    labels = some_data[1]
+    pred = model(some_data[0].to(device))
+    scores = list()
+    for i in range(1,10):
+        kmeans = KMeans(init='k-means++', n_clusters=i)
+        clusters = kmeans.fit(embeddings)
+        scores.append(clusters.inertia_)
+
+    plt.plot(range(1,10), scores)
+    plt.title("Worst image clustering result")
+    plt.show()
 
 
     # for i in range(32):
