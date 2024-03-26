@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
 import argparse
 import torch
-from torch import nn, optim
+from torch import nn
 from einops import rearrange
 from utils import highlight_grid, plot_confusion_matrix
-from tqdm import tqdm
 from torchvision import transforms
 from create_cluster import create_cluster
 import matplotlib.pyplot as plt
 import numpy as np
 import random
 from model import ViT, get_logreg_model
-import wandb
 from PIL import Image
 import numpy as np
 from sklearn.metrics import confusion_matrix
@@ -33,7 +31,7 @@ def print_n_first_inputs(test_dataloader, device, model, classes, n):
                                   for j in range(n)))
 
 
-def test(test_dataloader, device, model, classes, operation):
+def test(test_dataloader, device, model, classes):
     correct_pred = {classname: 0 for classname in classes}
     total_pred = {classname: 0 for classname in classes}
 
@@ -259,7 +257,7 @@ def main():
     model.to(device)
 
     if args.process == 'eval':
-        test(test_dataloader, device, model, classes, operation=args.process)
+        test(test_dataloader, device, model, classes)
     elif args.process == 'find_image':
         composed_transforms, classes = get_classes_transforms(args.dataset)
         find_image(model, args.path, composed_transforms, device)
@@ -278,94 +276,92 @@ def main():
         # I need to refactor to fix it so I am leaving it for now.
         plot_image(att_weights, image, (image_height, image_width, image_channels), (args.patch_height, args.patch_width), args.query_id)
 
-    some_data = next(iter(test_dataloader))
-    # best
-    # image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
+    elif args.process == 'SDP':
+        # worst
+        image = Image.open(r'./data/flower_photos/tulips/132538272_63658146d9_n.jpg')
+        # best
+        # image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
+        mean = [0.46545458, 0.4257078, 0.3047903]
+        std = [0.297482, 0.26868078, 0.29245248]
+        seed = 1
+        random.seed(seed)
+        torch.manual_seed(seed)
+        tfs = transforms.Compose([transforms.RandomResizedCrop(224),
+                                         transforms.ToTensor(),
+                                         transforms.Normalize(mean, std)])
+        tensorimage = tfs(image)
+        single = [rearrange(tensorimage, 'H W C -> 1 H W C') , torch.Tensor(1)]
+        att_weights = get_attention(device, single, model)
+        mat = att_weights[0][0][0]
+        for l in att_weights[0][0]:
+            plt.matshow(l.cpu().detach().numpy())
+            plt.show()
 
-    # worst
-    image = Image.open(r'./data/flower_photos/tulips/132538272_63658146d9_n.jpg')
-    mean = [0.46545458, 0.4257078, 0.3047903]
-    std = [0.297482, 0.26868078, 0.29245248]
-    seed = 1
-    random.seed(seed)
-    torch.manual_seed(seed)
-    tfs = transforms.Compose([transforms.RandomResizedCrop(224),
-                                     transforms.ToTensor(),
-                                     transforms.Normalize(mean, std)])
-    tensorimage = tfs(image)
-    single = [rearrange(tensorimage, 'H W C -> 1 H W C') , torch.Tensor(1)]
+        some_data = next(iter(test_dataloader))
 
-    # TODO: fix type
-    att_weights = get_attention(device, single, model)
-    mat = att_weights[0][0][0]
-    for l in att_weights[0][0]:
-        plt.matshow(l.cpu().detach().numpy())
+
+        # TODO: fix type
+        # TODO: set return type of create_cluster
+        embeddings = create_cluster(mat.cpu(),'sdp', 3, f'./images/{0}/cluster_{0}.png')
+        labels = some_data[1]
+        pred = model(some_data[0].to(device))
+        # scores = list()
+        # for i in range(1,10):
+        #     kmeans = KMeans(init='k-means++', n_clusters=i)
+        #     clusters = kmeans.fit(embeddings)
+        #     scores.append(clusters.inertia_)
+
+        # plt.plot(range(1,10), scores)
+        # plt.title("Best image clustering result")
+        # plt.show()
+        m = len(embeddings[0])
+        if m == 2:
+            fig = plt.figure()
+            ax = fig.add_subplot()
+            ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings])
+            ax.set_xlabel('0th dim')
+            ax.set_ylabel('1st dim')
+            plt.show()
+        else:
+            fig = plt.figure()
+            ax = fig.add_subplot(projection='3d')
+            ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings])
+            ax.set_xlabel('0th dim')
+            ax.set_ylabel('1st dim')
+            ax.set_zlabel('2nd dim')
+            plt.show()
+        labels = some_data[1]
+        pred = model(some_data[0].to(device))
+        scores = list()
+        for i in range(1,10):
+            kmeans = KMeans(init='k-means++', n_clusters=i)
+            clusters = kmeans.fit(embeddings)
+            scores.append(clusters.inertia_)
+
+        plt.plot(range(1,10), scores)
+        plt.title("Worst image clustering result")
         plt.show()
-    # plt.imshow(mat.cpu().detach())
-    print(mat.cpu())
-    print(torch.max(mat.cpu()))
-    print(torch.min(mat.cpu()))
-    # TODO: set return type of create_cluster
-    embeddings = create_cluster(mat.cpu(),'sdp', 3, f'./images/{0}/cluster_{0}.png')
-    labels = some_data[1]
-    pred = model(some_data[0].to(device))
-    # scores = list()
-    # for i in range(1,10):
-    #     kmeans = KMeans(init='k-means++', n_clusters=i)
-    #     clusters = kmeans.fit(embeddings)
-    #     scores.append(clusters.inertia_)
-
-    # plt.plot(range(1,10), scores)
-    # plt.title("Best image clustering result")
-    # plt.show()
-    m = len(embeddings[0])
-    if m == 2:
-        fig = plt.figure()
-        ax = fig.add_subplot()
-        ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings])
-        ax.set_xlabel('0th dim')
-        ax.set_ylabel('1st dim')
-        plt.show()
-    else:
-        fig = plt.figure()
-        ax = fig.add_subplot(projection='3d')
-        ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings])
-        ax.set_xlabel('0th dim')
-        ax.set_ylabel('1st dim')
-        ax.set_zlabel('2nd dim')
-        plt.show()
-    labels = some_data[1]
-    pred = model(some_data[0].to(device))
-    scores = list()
-    for i in range(1,10):
-        kmeans = KMeans(init='k-means++', n_clusters=i)
-        clusters = kmeans.fit(embeddings)
-        scores.append(clusters.inertia_)
-
-    plt.plot(range(1,10), scores)
-    plt.title("Worst image clustering result")
-    plt.show()
 
 
-    # for i in range(32):
-    #     label = f'{torch.argmax(pred[i])}:{labels[i]}'
-    #     visualize_patches(some_data[0],
-    #                       (image_height, image_width, image_channels),
-    #                       (args.patch_height, args.patch_width),
-    #                       label,
-    #                       image_index=i)
+        # for i in range(32):
+        #     label = f'{torch.argmax(pred[i])}:{labels[i]}'
+        #     visualize_patches(some_data[0],
+        #                       (image_height, image_width, image_channels),
+        #                       (args.patch_height, args.patch_width),
+        #                       label,
+        #                       image_index=i)
 
-    # att_weights = get_attention(device, some_data, model)
-    # for head_i in range(12):
-    #     for image_i in range(32):
-    #         mat = att_weights[0][image_i][head_i]
-    #         plt.imshow(mat.detach().cpu().numpy())
-    #         plt.savefig(f'./images/{image_i}/attention_{head_i}.png')
-    #         plt.clf()
+        # att_weights = get_attention(device, some_data, model)
+        # for head_i in range(12):
+        #     for image_i in range(32):
+        #         mat = att_weights[0][image_i][head_i]
+        #         plt.imshow(mat.detach().cpu().numpy())
+        #         plt.savefig(f'./images/{image_i}/attention_{head_i}.png')
+        #         plt.clf()
 
-    #         create_cluster(mat.cpu(),'kmeans', 3, f'./images/{image_i}/cluster_{head_i}.png')
-    # generate_videos(some_data[0], att_weights)
-    # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
+        #         create_cluster(mat.cpu(),'kmeans', 3, f'./images/{image_i}/cluster_{head_i}.png')
+        # generate_videos(some_data[0], att_weights)
+        # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
 
 if __name__ == '__main__':
     main()
