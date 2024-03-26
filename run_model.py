@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-import sys
 import argparse
 import torch
 from torch import nn, optim
@@ -19,86 +18,6 @@ from sklearn.metrics import confusion_matrix
 from sklearn.cluster import KMeans
 import matplotlib.pyplot as plt
 from get_data import get_data_set, get_classes_transforms
-
-
-def train(train_dataloader,
-          val_dataloader,
-          device,
-          optimizer,
-          model,
-          criterion,
-          num_epochs,
-          batch_size,
-          save_path,
-          project_name):
-    '''
-    Function for training and validating
-    '''
-    wandb.init(project= project_name)
-    wandb.watch_called = False
-    config = wandb.config
-    config.learning_rate = 0.001
-    config.batch_size = batch_size
-    config.epochs = num_epochs
-    config.log_interval = 10
-    wandb.watch(model, log = 'all')
-    best_score = 0
-    epoch_log = {}
-    best_epoch = 'NA'
-    best_model = 'NA'
-    for epoch in range(num_epochs):
-        running_loss = 0.0
-        running_accurate = 0
-        data_loader = tqdm(train_dataloader, file=sys.stdout)
-        model.train()
-        data_size = len(train_dataloader.dataset)
-
-        for i, data in enumerate(data_loader, 0):
-            inputs, labels = data[0].to(device), data[1].to(device)
-            optimizer.zero_grad()
-            outputs = model(inputs)
-            loss = criterion(outputs, labels)
-            loss.backward()
-            optimizer.step()
-            running_accurate += torch.eq(torch.max(outputs, 1)[1], labels).sum()
-
-            running_loss += loss.item()
-            data_loader.desc = f'[tr. ep.  {epoch+1:>3}/{num_epochs}] '\
-                + f'loss: {running_loss/(i+1):.3f}, '\
-                + f'acc: {running_accurate/(batch_size*(i+1)):.3f}'
-        train_acc = running_accurate/(batch_size*(data_size))
-        train_loss = running_loss/(data_size)
-        # Calculate validation score
-        running_verification = 0
-        loss_verification = 0
-        data_loader = tqdm(val_dataloader, file=sys.stdout)
-        model.eval()
-        for i, data in enumerate(data_loader, 0):
-            inputs, labels = data[0].to(device), data[1].to(device)
-            outputs = model(inputs)
-            loss = criterion(outputs, labels)
-            running_verification += torch.eq(torch.max(outputs, 1)[1], labels).sum()
-            loss_verification += loss.item()
-            data_loader.desc = f'[val. ep. {epoch+1:>3}/{num_epochs}] '\
-                + f'loss: {loss_verification/(i+1):.3f}, '\
-                + f'acc: {running_verification/(batch_size*(i+1)):.3f}'
-        val_acc = running_verification/(batch_size*(data_size))
-        val_loss = loss_verification/(data_size)
-        if val_acc > best_score:
-            best_score = val_acc
-            torch.save(model.state_dict(), save_path)
-            best_model = model.state_dict()
-            best_epoch = epoch
-            print('Save weights for the model')
-
-        epoch_log[epoch] = {'train_acc': train_acc, 'train_loss': train_loss,
-         'val_acc': val_acc, 'val_loss': val_loss}
-
-        wandb.log({'train_acc': train_acc, 'train_loss': train_loss,
-         'val_acc': val_acc, 'val_loss': val_loss})
-    modelname = 'best_model_epoch_'+str(best_epoch)
-    wandb.log({'epoch_log': epoch_log, modelname: best_model})
-
 
 def print_n_first_inputs(test_dataloader, device, model, classes, n):
     dataiter = iter(test_dataloader)
@@ -137,16 +56,12 @@ def test(test_dataloader, device, model, classes, operation):
                     correct_pred[classes[label]] += 1
                 total_pred[classes[label]] += 1
 
-    if operation == 'train':
-        wandb.log({'Test Accuracy': correct / total})
     print(f'Accuracy of the network on the test images: {100 * correct / total: .3f} %')
     class_dict = {}
     for classname, correct_count in correct_pred.items():
         accuracy = 100 * float(correct_count) / total_pred[classname]
         print(f'Accuracy for class: {classname:5s} is {accuracy:.2f} %')
         class_dict[classname] = accuracy
-    if operation == 'train':
-        wandb.log({'class_acc': class_dict})
 
     cf_matrix = confusion_matrix(true_label, pred_label)
     plot_confusion_matrix(conf_mat=cf_matrix,
@@ -171,6 +86,7 @@ def get_image_size(dataloader):
         break
     return image_height, image_width, image_channels
 
+
 def extract_attention_vit(device: str, data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
     images = data
     images = images.to(device)
@@ -191,6 +107,7 @@ def extract_attention_logreg(device:str, data: torch.Tensor, model: nn.Sequentia
     _, weights = model[1].multihead_attn(
                 patches, patches, patches, need_weights=True, average_attn_weights = False)
     return [weights]
+
 
 def get_attention(device:str, data: torch.Tensor, model: ViT | nn.Sequential) -> list[torch.Tensor]:
     if type(model) == ViT:
@@ -216,7 +133,6 @@ def find_image(model, path, composed_transforms, device):
             input_tensor = composed_transforms(img).unsqueeze(0).to(device)
             with torch.no_grad():
                 out = model(input_tensor)[0]
-                # prob = torch.nn.functional.softmax(out, dim=0)
                 pred_prob, pred_label = torch.max(out, 0)
                 if image_label[i] == 3:
                     if pred_label.item() == image_label[i]:
@@ -322,11 +238,6 @@ def main():
         image_width = input_tensor.shape[3]
         image_channels = input_tensor.shape[1]
 
-    else:
-        train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
-        image_height, image_width, image_channels = get_image_size(test_dataloader)
-
-    n_classes = len(classes)
     image_size = (image_height, image_width, image_channels)
     patch_size = (args.patch_height, args.patch_width)
 
@@ -344,23 +255,15 @@ def main():
                   args.dimensions,
                   args.depth,
                   heads = args.heads)
-
-    if args.continue_training:
-        model.load_state_dict(torch.load(args.path))
-
+    model.load_state_dict(torch.load(args.path))
     model.to(device)
-    criterion = nn.CrossEntropyLoss()
-    optimizer = optim.SGD(model.parameters(), lr=0.001, momentum=0.9)
 
     if args.process == 'eval':
-        model.load_state_dict(torch.load(args.path))
         test(test_dataloader, device, model, classes, operation=args.process)
     elif args.process == 'find_image':
         composed_transforms, classes = get_classes_transforms(args.dataset)
         find_image(model, args.path, composed_transforms, device)
-
     elif args.process == 'analyze':
-        model.load_state_dict(torch.load(args.path))
         with torch.no_grad():
             # TODO: We have a possibly unbound error here. It should not exist
             # I need to refactor to fix it so I am leaving it for now.
@@ -374,23 +277,8 @@ def main():
         # TODO: We have a possibly unbound error here. It should not exist
         # I need to refactor to fix it so I am leaving it for now.
         plot_image(att_weights, image, (image_height, image_width, image_channels), (args.patch_height, args.patch_width), args.query_id)
-    else:
-        train(train_dataloader,
-              val_dataloader,
-              device,
-              optimizer,
-              model,
-              criterion,
-              args.epochs,
-              args.batch_size,
-              args.path,
-              args.project)
-        print('Finished Training')
-        model.load_state_dict(torch.load(args.path))
 
-    test(test_dataloader, device, model, classes, operation='eval')
     some_data = next(iter(test_dataloader))
-    print(type(some_data))
     # best
     # image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
 
