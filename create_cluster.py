@@ -21,6 +21,7 @@ class graphStruct(ctypes.Structure):
 
 def spectral_clustering(adjacency_matrix: torch.Tensor, k: int):
     pass
+    return torch.Tensor()
 
 def get_closest_distance(nodes, distances: dict[int, list[int]], clusters: list[int]):
     best_distances = np.ones(len(nodes))
