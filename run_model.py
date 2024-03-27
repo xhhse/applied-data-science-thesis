@@ -331,6 +331,7 @@ def test(test_dataloader, device, model, classes, operation):
     pred_label = []
     with torch.no_grad():
         for data in test_dataloader:
+
             inputs, labels = data[0].to(device), data[1].to(device)
             outputs = model(inputs)
             true_label.extend(labels.cpu().numpy())
@@ -362,6 +363,7 @@ def test(test_dataloader, device, model, classes, operation):
                           class_names=list(classes),
                           hide_ticks=False)
     plt.show()
+    return true_label, pred_label
 
 
 def get_transforms(data_set):
@@ -526,7 +528,7 @@ def get_flower_data(batch_size):
         if not os.path.exists(data_path):
             un_tar("flower_photos.tgz")
     print('File is already downloaded and unziped')
-    if not (os.path.isfile('flower_train_dataloader.pth') and os.path.isfile('flower_val_dataloader.pth') and
+    if not (os.path.isfile('flower_train_dataloader.pth') and os.path.isfile('flower_test_dataloader.pth') and
             os.path.isfile('flower_val_dataloader.pth')):
 
         train_images_path, train_images_label, val_images_path, val_images_label, test_images_path, \
@@ -575,8 +577,8 @@ def get_flower_data(batch_size):
         torch.save(test_dataloader, 'flower_test_dataloader.pth')
     else:
         train_dataloader = torch.load('flower_train_dataloader.pth')
-        test_dataloader = torch.load('flower_val_dataloader.pth')
-        val_dataloader = torch.load('flower_test_dataloader.pth')
+        test_dataloader = torch.load('flower_test_dataloader.pth')
+        val_dataloader = torch.load('flower_val_dataloader.pth')
 
     return train_dataloader, test_dataloader, val_dataloader, classes
 
@@ -658,7 +660,7 @@ def extract_attention_logreg(device:str, data: torch.Tensor, model: torch.nn.Seq
                 patches, patches, patches, need_weights=True, average_attn_weights = False)
     return [weights]
 
-def get_attention(device:str, data: torch.Tensor, model: ViT | torch.nn.Sequential) -> list[torch.Tensor]:
+def get_attention(device:str, data: torch.Tensor, model: ViT or torch.nn.Sequential) -> list[torch.Tensor]:
     if type(model) == ViT:
         return extract_attention_vit(device, data, model)
     elif type(model) == torch.nn.Sequential:
@@ -700,9 +702,7 @@ def find_image(model, path, composed_transforms, device):
         print('The worst image:', worst_image_file, worst_pred)
         print('The best image', best_image_file, best_pred)
 
-
 def plot_image(att_weights, image, image_size, patch_size, query_id):
-        print(att_weights.shape)
         image_height, image_width, image_channels = image_size
         patch_height, patch_width = patch_size
         grid_size = (int(image_height / patch_height), int(image_width / patch_width))
@@ -740,6 +740,11 @@ def plot_image(att_weights, image, image_size, patch_size, query_id):
             ax2.axis('off')
         plt.show()
 
+def tuple_type(strings):
+    strings = strings.replace("(", "").replace(")", "")
+    mapped_int = map(int, strings.split(","))
+    return tuple(mapped_int)
+
 
 def main():
     parser = argparse.ArgumentParser(description='Run a visual transformer in python')
@@ -758,14 +763,16 @@ def main():
     parser.add_argument('--dataset', type=str, default='cifar10', help='Specify data set to use')
     parser.add_argument('--continue-training', action=argparse.BooleanOptionalAction, default=False)
     parser.add_argument('--force-cpu', action=argparse.BooleanOptionalAction, default=False)
+    parser.add_argument('--label-pair', type = tuple_type, default = (1, 2), help='Label pairs for comparing clusterings')
     parser.add_argument('--project', type=str, default='proj_cifar10', help='Specify project name to wandb')
     parser.add_argument('--img', type=str, default='./40410814_fba3837226_n.jpg', help='Give a image file')
     parser.add_argument('--query-id', type=int, default=48, help='query index for attention maps')
 
     args = parser.parse_args()
-    train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
-    image_height, image_width, image_channels = get_image_size(test_dataloader)
-    n_classes = len(classes)
+    if args.process == 'eval' or args.process == 'train':
+        train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
+        image_height, image_width, image_channels = get_image_size(test_dataloader)
+        n_classes = len(classes)
 
     args = parser.parse_args()
 
@@ -787,12 +794,10 @@ def main():
         image_height = input_tensor.shape[2]
         image_width = input_tensor.shape[3]
         image_channels = input_tensor.shape[1]
-
     else:
         train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
         image_height, image_width, image_channels = get_image_size(test_dataloader)
-
-    n_classes = len(classes)
+        n_classes = len(classes)
 
     if args.logreg:
         num_patches = (image_height//args.patch_height) * (image_width // args.patch_width)
@@ -824,9 +829,25 @@ def main():
     if args.process == 'eval':
         model.load_state_dict(torch.load(args.path))
         test(test_dataloader, device, model, classes, operation=args.process)
+
     elif args.process == 'find_image':
-        composed_transforms, classes = get_classes_transforms(args.dataset)
-        find_image(model, args.path, composed_transforms, device)
+        model.load_state_dict(torch.load(args.path))
+        true, pred = test(test_dataloader, device, model, classes, operation=args.process)
+        img_path = torch.load('test_image.pth')
+
+        def get_label_pairs(label_pair, label_file):
+            label_1, label_2 = label_pair
+            model.load_state_dict(torch.load(args.path))
+            correct_pred = []
+            incorrect_pred = []
+            for i in range(len(true)):
+                if true[i] == label_1:
+                    if pred[i] == label_1:
+                        correct_pred.append(img_path[i])
+                    if pred[i] == label_2:
+                        incorrect_pred.append(img_path[i])
+            return correct_pred, incorrect_pred
+        correct_pred, incorrect_pred = get_label_pairs(args.label_pair, img_path)
 
     elif args.process == 'analyze':
         model.load_state_dict(torch.load(args.path))
@@ -857,94 +878,85 @@ def main():
         print('Finished Training')
         model.load_state_dict(torch.load(args.path))
 
-    test(test_dataloader, device, model, classes, operation='eval')
-    some_data = next(iter(test_dataloader))
+    # test(test_dataloader, device, model, classes, operation='eval')
+    # some_data = next(iter(test_dataloader))
     # best
     # image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
 
-    # worst
-    image = Image.open(r'./data/flower_photos/tulips/132538272_63658146d9_n.jpg')
-    mean = [0.46545458, 0.4257078, 0.3047903]
-    std = [0.297482, 0.26868078, 0.29245248]
-    seed = 1
-    random.seed(seed)
-    torch.manual_seed(seed)
-    tfs = transforms.Compose([transforms.RandomResizedCrop(224),
-                                     transforms.ToTensor(),
-                                     transforms.Normalize(mean, std)])
-    tensorimage = tfs(image)
-    single = [rearrange(tensorimage, 'H W C -> 1 H W C') , torch.Tensor(1)]
+    # plot figure
 
-    # TODO: fix type
-    att_weights = get_attention(device, single, model)
-    mat = att_weights[0][0][0]
-    for l in att_weights[0][0]:
-        plt.matshow(l.cpu().detach().numpy())
-        plt.show()
-    # plt.imshow(mat.cpu().detach())
-    print(mat.cpu())
-    print(torch.max(mat.cpu()))
-    print(torch.min(mat.cpu()))
-    # TODO: set return type of create_cluster
-    labels = some_data[1]
-    pred = model(some_data[0].to(device))
-    # scores = list()
-    # for i in range(1,10):
-    #     kmeans = KMeans(init='k-means++', n_clusters=i)
-    #     clusters = kmeans.fit(embeddings)
-    #     scores.append(clusters.inertia_)
+    # Need input_list and
+    def plot_clusterings(incorrect_pred, correct_pred, device, model, heads):
+        num_samples = len(incorrect_pred)
+        correct_list = random.sample(correct_pred, num_samples)
+        input_list = [correct_list, incorrect_pred]
+        count = 0
+        model = model
+        for j in range(len(input_list)):
+            target = input_list[j]
+            for ind in range(num_samples):
+                image = Image.open(target[ind])
+                mean = [0.46545458, 0.4257078, 0.3047903]
+                std = [0.297482, 0.26868078, 0.29245248]
+                seed = 1
+                random.seed(seed)
+                torch.manual_seed(seed)
+                tfs = transforms.Compose([transforms.RandomResizedCrop(224),
+                                                 transforms.ToTensor(),
+                                                 transforms.Normalize(mean, std)])
+                tensorimage = tfs(image)
+                single = [rearrange(tensorimage, 'H W C -> 1 H W C') , torch.Tensor(1)]
 
-    # plt.plot(range(1,10), scores)
-    # plt.title("Best image clustering result")
-    # plt.show()
-    m = len(embeddings[0])
-    if m == 2:
-        fig = plt.figure()
-        ax = fig.add_subplot()
-        ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings])
-        ax.set_xlabel('0th dim')
-        ax.set_ylabel('1st dim')
-        plt.show()
-    else:
-        fig = plt.figure()
-        ax = fig.add_subplot(projection='3d')
-        ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings])
-        ax.set_xlabel('0th dim')
-        ax.set_ylabel('1st dim')
-        ax.set_zlabel('2nd dim')
-        plt.show()
-    labels = some_data[1]
-    pred = model(some_data[0].to(device))
-    scores = list()
-    for i in range(1,10):
-        kmeans = KMeans(init='k-means++', n_clusters=i)
-        clusters = kmeans.fit(embeddings)
-        scores.append(clusters.inertia_)
+                att_weights = get_attention(device, single, model)
+                for h in range(heads):
+                    mat = att_weights[0][0][h]
+                    embeddings = create_cluster(mat.cpu(), 'sdp', 3, f'./images/{0}/cluster_{0}.png')
+                    m = len(embeddings[0])
+                    fig1 = plt.figure(figsize=(16, 12))
+                    if m == 2:
+                        ax = fig1.add_subplot()
+                        ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings])
+                        ax.set_xlabel('0th dim')
+                        ax.set_ylabel('1st dim')
+                        fig1.savefig(str(h)+'.png', bbox_inches='tight', pad_inches = -0.1)
+                        plt.close()
+                    elif m == 1:
+                        ax = fig1.add_subplot()
+                        ax.scatter([x[0] for x in embeddings], [0 for x in embeddings])
+                        ax.set_xlabel('0th dim')
+                        ax.set_ylabel('1st dim')
+                        fig1.savefig(str(h) + '.png', bbox_inches='tight', pad_inches=-0.1)
+                        plt.close()
+                    else:
+                        ax = fig1.add_subplot(projection='3d')
+                        ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings])
+                        ax.set_xlabel('0th dim')
+                        ax.set_ylabel('1st dim')
+                        ax.set_zlabel('2nd dim')
+                        fig1.savefig(str(h) + '.png', bbox_inches='tight', pad_inches = -0.1)
+                        plt.close()
+                fig2 = plt.figure(figsize=(12, 8))
+                fig2.canvas.manager.set_window_title(target[ind])
+                original = Image.open(target[ind])
+                fig2.add_subplot(3, 2, 1)
+                plt.imshow(original)
+                plt.axis('off')
+                plt.title('original image: '+ target[ind])
+                for head in range(heads):
+                    img = Image.open(str(head)+'.png')
+                    fig2.add_subplot(3, 2, head+3)
+                    plt.imshow(img)
+                    plt.axis('off')
+                    plt.title('head: '+ str(head))
+                fig2.tight_layout()
+                if count == 0:
+                    fig2.savefig('Correct_'+str(ind)+'.pdf')
+                else:
+                    fig2.savefig('Incorrect_'+str(ind)+'.pdf')
+                plt.close()
+            count += 1
 
-    plt.plot(range(1,10), scores)
-    plt.title("Worst image clustering result")
-    plt.show()
-
-
-    # for i in range(32):
-    #     label = f'{torch.argmax(pred[i])}:{labels[i]}'
-    #     visualize_patches(some_data[0],
-    #                       (image_height, image_width, image_channels),
-    #                       (args.patch_height, args.patch_width),
-    #                       label,
-    #                       image_index=i)
-
-    # att_weights = get_attention(device, some_data, model)
-    # for head_i in range(12):
-    #     for image_i in range(32):
-    #         mat = att_weights[0][image_i][head_i]
-    #         plt.imshow(mat.detach().cpu().numpy())
-    #         plt.savefig(f'./images/{image_i}/attention_{head_i}.png')
-    #         plt.clf()
-
-    #         create_cluster(mat.cpu(),'kmeans', 3, f'./images/{image_i}/cluster_{head_i}.png')
-    # generate_videos(some_data[0], att_weights)
-    # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
+    plot_clusterings(incorrect_pred, correct_pred, device, model, args.heads)
 
 if __name__ == '__main__':
     main()
