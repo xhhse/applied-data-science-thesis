@@ -649,7 +649,7 @@ def extract_attention_logreg(device:str, data: torch.Tensor, model: torch.nn.Seq
                 patches, patches, patches, need_weights=True, average_attn_weights = False)
     return [weights]
 
-def get_attention(device:str, data: torch.Tensor, model: ViT or torch.nn.Sequential) -> list[torch.Tensor]:
+def get_attention(device:str, data: torch.Tensor, model: ViT | torch.nn.Sequential) -> list[torch.Tensor]:
     if type(model) == ViT:
         return extract_attention_vit(device, data, model)
     elif type(model) == torch.nn.Sequential:
