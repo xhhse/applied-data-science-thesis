@@ -842,9 +842,6 @@ def main():
     parser.add_argument('--label-pair', type=tuple_type, default=(1, 2), help='Label pairs for comparing clusterings')
 
     args = parser.parse_args()
-    #train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
-    #image_height, image_width, image_channels = get_image_size(test_dataloader)
-    #n_classes = len(classes)
 
     args = parser.parse_args()
 
