@@ -4,19 +4,32 @@ from torch import nn
 from einops.layers.torch import Rearrange
 from terminal_colors import BColors
 from einops import repeat
+import torch.nn.functional as F
+
 
 
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
         super().__init__()
+        # final_conv = nn.Conv2d(n_inputs, n_outputs, kernel_size=1)
+        # self.classifier = nn.Sequential(
+        #     nn.Dropout(p=0.5),
+        #     final_conv,
+        #     nn.ReLU(inplace=True),
+        #     nn.AvgPool2d(n_inputs)
+        # )
         self.flatten = Rearrange('N C D -> N (C D)')
         self.linear = torch.nn.Linear(n_inputs, n_outputs)
         self.n_outputs = n_outputs
 
     def forward(self, x):
+        # x = self.classifier(x)
+        # x = torch.mean(x.view(x.size(0), x.size(1), -1), dim=2)
         x = self.flatten(x)
-        x = nn.functional.softmax(self.linear(x), 1)
+        x = self.linear(x)
+        # x = nn.functional.softmax(self.linear(x), 1)
         # x = torch.sigmoid(self.linear(x))
+        # x = F.adaptive_avg_pool2d(torch.unsqueeze(x,1), (1, 1))
         return x # nn.functional.one_hot(x, num_classes=self.n_outputs)
 
 
@@ -46,7 +59,6 @@ class PatchEmbeddingLayer(nn.Module):
         self.patch_embeddings = nn.Sequential(
                 Rearrange('N C (H P1) (W P2) -> N (H W) (P1 P2 C)',
                           P1= patch_height, P2=patch_width),
-                nn.LayerNorm(embedding_dims),
                 nn.Linear(embedding_dims, dimensions),
                 nn.LayerNorm(dimensions)
                 )
@@ -87,7 +99,7 @@ class MultiHeadSelfAttentionBlock(nn.Module):
     def forward(self, x):
         x = self.norm(x)
         attn_output, _ = self.multihead_attn(x,x,x, need_weights=False)
-        return attn_output
+        return attn_output # [:,1:]
 
 
 class Perceptron(nn.Module):
@@ -215,7 +227,7 @@ def get_logreg_model(
 
         num_patches = (image_height//patch_height) * (image_width // patch_width)
         patch = PatchEmbeddingLayer(image_size, patch_size, dimensions, emb_drop)
-        log_reg = LogisticRegression((num_patches+1)*dimensions, num_classes)
+        log_reg = LogisticRegression((num_patches + 1)*dimensions, num_classes)
         msa = MultiHeadSelfAttentionBlock(dimensions, num_heads=heads)
         if depth == 0:
             model = nn.Sequential(patch, log_reg)

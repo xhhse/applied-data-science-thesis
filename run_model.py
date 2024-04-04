@@ -16,6 +16,9 @@ from sklearn.metrics import confusion_matrix
 from sklearn.cluster import KMeans
 import matplotlib.pyplot as plt
 from get_data import get_data_set, get_classes_transforms
+plt.rcParams.update({
+    "font.family": "Latin Modern Roman"
+})
 
 def print_n_first_inputs(test_dataloader, device, model, classes, n):
     dataiter = iter(test_dataloader)
@@ -244,7 +247,7 @@ def main():
                        patch_size,
                        args.dimensions,
                        args.depth,
-                       emb_drop=0.0,
+                       emb_drop=args.emb_drop,
                        heads=args.heads,
                        num_classes=n_classes)
     else:
