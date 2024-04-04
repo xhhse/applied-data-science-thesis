@@ -125,12 +125,10 @@ def init_spin(g: Graph, m: int, rng: np.random.Generator):
 def one_step(g: Graph, m: int, gamma: float, rng: np.random.Generator,total_mag: np.ndarray, local_field: np.ndarray):
 
     g.perm = list(range(g.num_nodes))
-    for j in range(m):
-        total_mag[j] = 0.0
+    total_mag[:] = 0.0
     num = g.num_nodes
     for i in range(g.num_nodes):
-        for j in range(m):
-            total_mag[j] += g.nodes[i].s[j]
+        total_mag += g.nodes[i].s
 
     max_diff = 0
     while num > 0:
@@ -139,20 +137,16 @@ def one_step(g: Graph, m: int, gamma: float, rng: np.random.Generator,total_mag:
         g.perm[chosen_index] = g.perm[num - 1]
         num -= 1
         if chosen_node.deg > 0:
-            for j in range(m):
-                local_field[j] = -gamma * total_mag[j]
+            local_field = -gamma * total_mag
             for k in range(chosen_node.deg):
-                for j in range(m):
-                    local_field[j] += g.nodes[chosen_node.neigh[k]].s[j]
+                local_field += g.nodes[chosen_node.neigh[k]].s
             tmp = np.linalg.norm(local_field)
             if tmp != 0.0:
                 tmp = 1.0/tmp
-                diff = 0.0
-                for j in range(m):
-                    new = tmp * local_field[j]
-                    diff += (new-chosen_node.s[j])**2
-                    total_mag[j] += new - chosen_node.s[j]
-                    chosen_node.s[j] = new
+                new = tmp * local_field
+                diff = sum((new - chosen_node.s)**2)
+                total_mag += new - chosen_node.s
+                chosen_node.s = list(new)
                 if diff > max_diff:
                     max_diff = diff
     return max_diff
@@ -163,7 +157,7 @@ def print_embeddings(num_proj: int, val: np.ndarray, m: int, vec: np.ndarray, g:
     print(f'# node_index, degree,, projections along the first {num_proj} eigenvectors')
     for i in range(g.num_nodes):
         if g.nodes[i].deg > 0:
-            print(f'{i} {g.nodes[i].deg} {[(vec @ np.asarray(g.nodes[i].s))[:num_proj] for i in range(g.num_nodes)]}')
+            print(f'{i} {g.nodes[i].deg} {(vec @ np.asarray(g.nodes[i].s))[:num_proj]}')
         else:
             print(f'{i} 0')
 
@@ -175,15 +169,12 @@ def compute_projections(g: Graph, m: int, rng: np.random.Generator):
     vec = np.zeros((m, m))
 
     num = 0
+    # get empirical covariance matrixc
     for i in range(g.num_nodes):
         if g.nodes[i].deg > 0:
             num += 1
-            for j in range(m):
-                for k in range(m):
-                    cov[j][k] += g.nodes[i].s[j] * g.nodes[i].s[k]
-    for j in range(m):
-        for k in range(m):
-            cov[j][k] /= num
+            cov += np.outer(np.asarray(g.nodes[i].s), np.asarray(g.nodes[i].s))
+    cov /= num
 
     i = 0
     sum_val = 0.0
@@ -214,7 +205,6 @@ def compute_projections(g: Graph, m: int, rng: np.random.Generator):
 
 
 def main(path, m, max_iter, random_seed, gamma):
-    path = 'g.txt'
     print(f'# reading graph file {path}...', end='')
     g = read_graph(path)
     print('done')
