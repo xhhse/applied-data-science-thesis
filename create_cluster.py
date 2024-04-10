@@ -6,6 +6,8 @@ import numpy as np
 import torch
 import ctypes
 from typing import cast
+from sklearn.cluster import HDBSCAN
+import matplotlib as matplotlib
 import SDPclustering as sdpclustering
 
 class nodeStruct(ctypes.Structure):
@@ -97,48 +99,28 @@ def pr_kmeans_clustering(adjacency_matrix: torch.Tensor, k: int, path: str):
         plt.clf()
         return assignment
 
+
 def sdp(adjacency_matrix, k):
+    adjacency_matrix = adjacency_matrix[1:, 1:]
     adj = adjacency_matrix.detach().numpy()
-    adj[adj<np.median(adj)] = 0
-    g = nx.from_numpy_array(adj)
-    max_diff, eigen_vectors, embeddings = sdpclustering.get_embeddings(g, 40, 100, 0, None)
-    print(max_diff)
-    print(embeddings[0].size)
+    plt.matshow(adj) #, norm=matplotlib.colors.LogNorm())
+    print(np.linalg.matrix_rank(adj))
+    plt.colorbar()
+    plt.show()
+    shape = adj.shape
+    flat = adj.flatten()
+    idx = np.argsort(flat)[:-1000]
+    flat[idx] = 0
+    adj = flat.reshape(shape)
+    print(np.linalg.matrix_rank(adj))
+    g = nx.from_numpy_array(adj.T)
+    max_diff, eigen_values, embeddings = sdpclustering.get_embeddings(g, 40, 100, 0, None)
+    hdb = HDBSCAN(min_cluster_size=20)
+    hdb.fit(embeddings)
+    plt.clf()
+    nx.draw(g, pos=nx.kamada_kawai_layout(g), node_color=hdb.labels_)
+    plt.show()
     return embeddings
-    # with open('g2.txt', 'w') as f:
-
-    #     for a in g.nodes():
-    #         for b in g.neighbors(a):
-    #             f.write(f'{a} {b}\n')
-    # num_nodes = g.number_of_nodes()
-    # num_edges = g.number_of_edges()
-    # nodes = list()
-
-    # for node in g.nodes():
-    #     # Example to create a nodeStruct
-    #     # num_s = 0
-    #     # a_node.s = (ctypes.c_double * num_s)(*range(num_s))
-    #     a_node = nodeStruct()
-    #     # This is always an int since we call with a single nodnum_nodese
-    #     a_node.deg = cast(int, g.degree(node))
-    #     neighbors = g.neighbors(node)
-    #     a_node.neigh = (ctypes.c_uint * a_node.deg)(*neighbors)
-    #     nodes.append(a_node)
-    # # Example to create a graphStruct with one node
-    # a_graph = graphStruct()
-    # a_graph.numNodes = num_nodes
-    # a_graph.numEdges = num_edges
-    # a_graph.perm = (ctypes.c_uint * num_nodes)(*range(num_nodes))  # Example with single element
-    # nodes_array_mem = nodeStruct* len(nodes)
-    # nodes_array = nodes_array_mem(*nodes)
-
-    # a_graph.node = ctypes.pointer(nodes_array[0])
-
-    # lib = ctypes.CDLL('./libSDPclustering.o')
-
-    # lib.getembeddings(ctypes.byref(a_graph), 0, 1000, 0)
-
-
 
 
 def create_cluster(adjacency_matrix: torch.Tensor, technique: str, k: int, path: str):

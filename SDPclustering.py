@@ -82,6 +82,8 @@ def get_embeddings(
         gamma: Optional[float]) -> tuple[float, np.ndarray, list[np.ndarray]]:
     g = read_nxgraph(G)
     num_proj, max_diff, val, vec = from_graph(g, m, max_iter, random_seed,gamma)
+    import matplotlib.pyplot as plt
+    plt.matshow(vec)
     return max_diff, val[:num_proj], [(vec @ np.asarray(g.nodes[i].s))[:num_proj] for i in range(g.num_nodes)]
 
 

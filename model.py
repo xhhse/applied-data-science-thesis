@@ -108,6 +108,7 @@ class Perceptron(nn.Module):
     Args:
         embedding_dims: The embedding dimensions
         size: The hidden size
+        num_patches = (image_height//patch_height) * (image_width // patch_width)
         dropout: Dropout rate
     '''
     def __init__(self, embedding_dims, size, dropout):
@@ -156,6 +157,27 @@ class TransformerBlock(nn.Module):
         x = self.mlp(x) + x
         return x
 
+# class OneLayerTransformerClassifier(nn.Module):
+#     def __init__(self):
+#         super().__init__()
+#         self.msa = MultiHeadSelfAttentionBlock(
+#                 dimensions=dimensions,
+#                 num_heads=heads,
+#                 attn_dropout=attn_drop)
+#         self.mlp = Perceptron(
+#                 embedding_dims=dimensions,
+#                 size=hidden_size,
+#                 dropout=perceptron_drop)
+#         image_height, image_width, _ = image_size
+#         patch_height, patch_width = patch_size
+#         num_patches = (image_height//patch_height) * (image_width // patch_width)
+#         log_reg = LogisticRegression((num_patches + 1)*dimensions, num_classes)
+
+
+#     def forward(x):
+#         x = self.msa(x) + x
+#         x = self.mlp(x) + x
+#         x = self.log_reg()
 
 class ViT(nn.Module):
     '''
@@ -202,16 +224,44 @@ class ViT(nn.Module):
                     size=hidden_size,
                     dropout=perceptron_drop))
 
-        self.classifier = nn.Sequential(
-                  nn.LayerNorm(dimensions),
-                  nn.Linear(in_features=dimensions,
-                            out_features=num_classes))
+        print(dimensions)
+        self.classifier = LogisticRegression(dimensions, num_classes)
+        # nn.Sequential(
+                  # nn.LayerNorm(dimensions),
+                  # nn.Linear(in_features=dimensions,
+                  #           out_features=num_classes))
 
     def forward(self, x):
         x = self.patch(x)
         x = self.trans(x)[:,0]
+        x = x[:, None, :]
         x = self.classifier(x)
         return x
+
+def get_one_layer_transformer(
+                 image_size,
+                 patch_size,
+                 dimensions,
+                 depth,
+                 emb_drop = 0.0,
+                 heads = 12,
+                 num_classes = 10) -> nn.Sequential:
+        image_height, image_width, _ = image_size
+        patch_height, patch_width = patch_size
+
+        num_patches = (image_height//patch_height) * (image_width // patch_width)
+        patch = PatchEmbeddingLayer(image_size, patch_size, dimensions, emb_drop)
+        log_reg = LogisticRegression((num_patches + 1)*dimensions, num_classes)
+        # vit = ViT()
+        if depth == 0:
+            model = nn.Sequential(patch, log_reg)
+        else:
+            assert depth == 1,\
+                    f'{BColors.FAIL} Only one layer of attention supported for now. '\
+                    + f'{BColors.ENDC}'
+            model = nn.Sequential(patch, msa, log_reg)
+        return model
+
 
 
 def get_logreg_model(
