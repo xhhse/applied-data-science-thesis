@@ -97,11 +97,23 @@ def extract_attention_vit(device: str, data: torch.Tensor, model: ViT) -> list[t
     trans = model.trans
     weights_for_layers = list()
     for layer in trans:
+        print(layer.msa)
+        _, weights = layer.msa(patches, needs_weights=True)
+        weights_for_layers.append(weights)
+    return weights_for_layers
+
+def extract_attention_vit_backup(device: str, data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
+    images, label = data
+    # print(images)
+    images = images.to(device)
+    patches = model.patch.forward(images)
+    trans = model.trans
+    weights_for_layers = list()
+    for layer in trans:
         _, weights = layer.msa.multihead_attn(
                 patches, patches, patches, need_weights=True, average_attn_weights = False)
         weights_for_layers.append(weights)
     return weights_for_layers
-
 
 def extract_attention_logreg(device:str, data: torch.Tensor, model: nn.Sequential) -> list[torch.Tensor]:
     images, _ = data
@@ -233,13 +245,13 @@ def main():
     if args.force_cpu == True:
         device='cpu'
     print(f'Using {device} device')
-    if args.process == 'analyze' or args.process == 'eval':
-        image = Image.open(args.img)
-        composed_transforms, classes = get_classes_transforms(args.dataset)
-        input_tensor = composed_transforms(image).unsqueeze(0).to(device)
-        image_height = input_tensor.shape[2]
-        image_width = input_tensor.shape[3]
-        image_channels = input_tensor.shape[1]
+    #if args.process == 'analyze' or args.process == 'eval':
+    #    image = Image.open(args.img)
+    #    composed_transforms, classes = get_classes_transforms(args.dataset)
+    #    input_tensor = composed_transforms(image).unsqueeze(0).to(device)
+    #    image_height = input_tensor.shape[2]
+    #    image_width = input_tensor.shape[3]
+    #    image_channels = input_tensor.shape[1]
 
     image_size = (image_height, image_width, image_channels)
     patch_size = (args.patch_height, args.patch_width)
@@ -309,7 +321,6 @@ def main():
         plt.imshow(image)
         plt.show()
 
-
         mean = [0.46545458, 0.4257078, 0.3047903]
         std = [0.297482, 0.26868078, 0.29245248]
         seed = 1
@@ -373,7 +384,8 @@ def main():
 
         plt.plot(range(1,10), scores)
         plt.title("Worst image clustering result")
-        plt.show()
+        plt.savefig('test.pdf')
+        #plt.show()
 
 
         # for i in range(32):

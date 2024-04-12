@@ -7,6 +7,7 @@ from tqdm import tqdm
 from run_model import get_image_size
 import wandb
 import sys
+import numpy as np
 
 def train(train_dataloader,
           val_dataloader,
@@ -128,6 +129,7 @@ def main():
     n_classes = len(classes)
 
     if args.logreg:
+        print(args.logreg)
         model = get_logreg_model(image_size,
                        patch_size,
                        args.dimensions,
@@ -136,6 +138,7 @@ def main():
                        heads=args.heads,
                        num_classes=n_classes)
     else:
+        print('vit', args.logreg)
         model = ViT(image_size,
                   patch_size,
                   args.dimensions,

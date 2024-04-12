@@ -124,6 +124,56 @@ class Perceptron(nn.Module):
     def forward(self, x):
         return self.net(x)
 
+from einops import rearrange, repeat
+from einops.layers.torch import Rearrange
+
+def zero_top_n(array):
+    n=5
+    output = torch.tensor([])
+    input = array.detach().cpu()
+    for ary in input:
+        ary = ary.flatten()
+        values, indices = torch.topk(ary, n)
+        for k in range(n):
+            ary[indices[k]]=0
+            ary_reshape = torch.reshape(ary, (1, 197, 197))
+        output = torch.cat((output, ary_reshape))
+    output = output.unsqueeze(1).to('cuda')
+    return output
+
+
+class Attention(nn.Module):
+    def __init__(self, dim, heads=8, dim_head=64, dropout=0., need_weights=True):
+        super().__init__()
+        inner_dim = dim_head * heads
+        project_out = not (heads == 1 and dim_head == dim)
+        self.need_weights = need_weights
+        self.heads = heads
+        self.scale = dim_head ** -0.5
+        self.attend = nn.Softmax(dim=-1)
+        self.dropout = nn.Dropout(dropout)
+        self.zero_value = zero_top_n
+        self.to_qkv = nn.Linear(dim, inner_dim * 3, bias=False)
+        self.to_out = nn.Sequential(
+            nn.Linear(inner_dim, dim),
+            nn.Dropout(dropout)
+        ) if project_out else nn.Identity()
+
+    def forward(self, x, needs_weights=False):
+        qkv = self.to_qkv(x).chunk(3, dim=-1)
+        q, k, v = map(lambda t: rearrange(t, 'b n (h d) -> b h n d', h=self.heads), qkv)
+        dots = torch.matmul(q, k.transpose(-1, -2)) * self.scale
+        attn = self.attend(dots)
+        attn = self.zero_value(attn)
+        out = torch.matmul(attn, v)
+        out = rearrange(out, 'b h n d -> b n (h d)')
+
+        if needs_weights == True:
+            print('need weights')
+            return self.to_out(out), attn
+        else:
+            print('do not')
+            return self.to_out(out)
 
 class TransformerBlock(nn.Module):
     '''
@@ -143,10 +193,18 @@ class TransformerBlock(nn.Module):
                  heads = 12):
         super().__init__()
 
-        self.msa = MultiHeadSelfAttentionBlock(
-                dimensions=dimensions,
-                num_heads=heads,
-                attn_dropout=attn_drop)
+        #self.msa = MultiHeadSelfAttentionBlock(
+        #        dimensions=dimensions,
+        #        num_heads=heads,
+        #        attn_dropout=attn_drop)
+
+        self.msa = Attention(
+                dim=dimensions,
+                heads=heads,
+                dropout=attn_drop,
+                need_weights=False
+        )
+
         self.mlp = Perceptron(
                 embedding_dims=dimensions,
                 size=hidden_size,
@@ -224,7 +282,6 @@ class ViT(nn.Module):
                     size=hidden_size,
                     dropout=perceptron_drop))
 
-        print(dimensions)
         self.classifier = LogisticRegression(dimensions, num_classes)
         # nn.Sequential(
                   # nn.LayerNorm(dimensions),
