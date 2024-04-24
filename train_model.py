@@ -140,7 +140,8 @@ def main():
                   patch_size,
                   args.dimensions,
                   args.depth,
-                  heads = args.heads)
+                  heads = args.heads,
+                  num_classes=n_classes)
 
     if args.continue_training:
         model.load_state_dict(torch.load(args.path))
