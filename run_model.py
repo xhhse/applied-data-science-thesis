@@ -48,7 +48,7 @@ def test(test_dataloader, device, model, classes):
     with torch.no_grad():
         for data in test_dataloader:
             inputs, labels = data[0].to(device), data[1].to(device)
-            outputs = model(inputs)
+            outputs = model(inputs).logits
             true_label.extend(labels.cpu().numpy())
             _, predictions = torch.max(outputs, 1)
             pred_label.extend(predictions.cpu().numpy())

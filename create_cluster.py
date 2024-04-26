@@ -106,7 +106,7 @@ def pr_kmeans_clustering(adjacency_matrix: torch.Tensor, k: int, path: str):
 def get_adjmatrix(adjacency_matrix):
     adjacency_matrix = adjacency_matrix[1:, 1:]
     adj = adjacency_matrix.detach().numpy().T
-    fig, axs = plt.subplots(1, 2)
+    # fig, axs = plt.subplots(1, 2)
     # axs[0].imshow((adj + adj.T)/2) #, norm=matplotlib.colors.LogNorm())
     # axs[1].imshow(adj) #, norm=matplotlib.colors.LogNorm())
     # plt.colorbar()
@@ -125,7 +125,7 @@ def get_adjmatrix(adjacency_matrix):
         # plt.savefig(f'dist/{i}.png', dpi=300)
         # plt.clf()
         # print(np.max(row) - np.min(row))
-        row[row <= 0.015] = 0
+        row[row <= 0.005] = 0
     np.fill_diagonal(adj, 0)
     # upper = np.triu(adj)
     # lower = np.tril(adj)
@@ -186,6 +186,7 @@ def get_edge_colors(g, adj):
         # r,g,b,a = color
         # a['color'] = f'#{round(255*r):02x}{round(255*g):02x}{round(255*b):02x}'
         edge_color_dict[(u,v)] = color
+    return edge_colors
 
 
 def sdp(adjacency_matrix, k):
