@@ -15,8 +15,18 @@ import numpy as np
 from sklearn.metrics import confusion_matrix
 from sklearn.cluster import KMeans
 import matplotlib.pyplot as plt
-from sklearn.cluster import DBSCAN, OPTICS
+from sklearn.cluster import HDBSCAN, DBSCAN, OPTICS
 from get_data import get_data_set, get_classes_transforms
+import matplotlib._color_data as mcd
+from fpdf import FPDF
+from reportlab.platypus import SimpleDocTemplate, Paragraph
+from reportlab.lib.styles import getSampleStyleSheet
+from plot_cluster import plot_labels
+import os
+import glob
+from PyPDF2 import PdfFileMerger
+import csv
+
 plt.rcParams.update({
     "font.family": "Latin Modern Roman"
 })
@@ -219,8 +229,7 @@ def main():
     train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
     image_height, image_width, image_channels = get_image_size(test_dataloader)
     n_classes = len(classes)
-
-    args = parser.parse_args()
+    print(n_classes)
 
     # Get cpu, gpu or mps device for training.
     device = (
@@ -234,15 +243,18 @@ def main():
         device='cpu'
     print(f'Using {device} device')
     if args.process == 'analyze' or args.process == 'eval':
-        image = Image.open(args.img)
-        composed_transforms, classes = get_classes_transforms(args.dataset)
-        input_tensor = composed_transforms(image).unsqueeze(0).to(device)
-        image_height = input_tensor.shape[2]
-        image_width = input_tensor.shape[3]
-        image_channels = input_tensor.shape[1]
+        pass
+        # image = Image.open(args.img)
+        # composed_transforms, classes = get_classes_transforms(args.dataset)
+        # input_tensor = composed_transforms(image).unsqueeze(0).to(device)
+        # image_height = input_tensor.shape[2]
+        # image_width = input_tensor.shape[3]
+        # image_channels = input_tensor.shape[1]
 
     image_size = (image_height, image_width, image_channels)
     patch_size = (args.patch_height, args.patch_width)
+    print(n_classes)
+    # n_classes = 10
 
     if args.logreg:
         model = get_logreg_model(image_size,
@@ -257,7 +269,10 @@ def main():
                   patch_size,
                   args.dimensions,
                   args.depth,
-                  heads = args.heads)
+                  heads = args.heads,
+                  emb_drop = args.emb_drop,
+                  num_classes=n_classes)
+
     model.load_state_dict(torch.load(args.path))
     model.to(device)
 
@@ -268,24 +283,104 @@ def main():
         find_image(model, args.path, composed_transforms, device)
     elif args.process == 'analyze':
         with torch.no_grad():
-            # TODO: We have a possibly unbound error here. It should not exist
-            # I need to refactor to fix it so I am leaving it for now.
-            prob = model(input_tensor)[0]
-            for i in range(len(prob)):
-                print(f'The probability for {classes[i]}: {prob[i] * 100:.6f}%')
+            image_list = torch.load('test_image.pth')
+            image_label = torch.load('test_label.pth')
+            #image_list = ['./data/flower_photos/dandelion/5776879272_95008399c3.jpg']
+            #image_label = [1]
+            X1 = np.random.randint(low=0, high=len(image_list), size=(10,))
+            file_id = 0
+            nodesincluster = []
+            for i in X1:
+                print(image_list[i])
+                directory = 'report'
+                dir_path = os.path.dirname(os.path.realpath(__file__))
+                path = os.path.join(dir_path, directory)
+                if os.path.isdir(path):
+                    files = glob.glob('./report/*')
+                    for f in files:
+                        os.remove(f)
 
-        # TODO: We have a possibly unbound error here. It should not exist
-        # I need to refactor to fix it so I am leaving it for now.
-        att_weights = get_attention(device, input_tensor, model)[0].squeeze()
-        # TODO: We have a possibly unbound error here. It should not exist
-        # I need to refactor to fix it so I am leaving it for now.
-        plot_image(att_weights, image, (image_height, image_width, image_channels), (args.patch_height, args.patch_width), args.query_id)
+                    os.rmdir(path)
+                    os.makedirs(path)
+                else:
+                    os.makedirs(path)
+                image = Image.open(image_list[i])
+                mean = [0.46545458, 0.4257078, 0.3047903]
+                std = [0.297482, 0.26868078, 0.29245248]
+                random.seed(1)
+                tfs = transforms.Compose([transforms.RandomResizedCrop(224),
+                                          transforms.ToTensor(),
+                                          transforms.Normalize(mean, std)])
+                tensorimage = tfs(image).unsqueeze(0).to(device)
+                logits = model(tensorimage).cpu()
+                _, pred = torch.max(logits, 1)
+                prob = torch.nn.functional.softmax(logits, dim = 1)[0]
+
+
+
+                input_image = tfs(image)
+                single = [rearrange(input_image, 'H W C -> 1 H W C'), torch.Tensor(1)]
+                att_weights = get_attention(device, single, model)
+                mat = att_weights[0][0][0]
+                threshold, Q_value, label, node_list = create_cluster(mat.cpu(), 'infomap', 3, f'./images/{0}/cluster_{0}.png')
+                nodesincluster.append(node_list)
+                with open("./merge_pdf/meta.csv", "w") as file:
+                     file.write('*************************************************************\n')
+                     file.write(f'Input image:{image_list[i]}\n'
+                           f'Correct prediction {(pred == image_label[i]).item()}.\n'
+                           f'True label: {classes[image_label[i]]}, Predict label: {classes[pred]}\n'
+                           f'Probabiliy: {prob}\n')
+                     file.write(f'The selected threshold: {threshold}\n')
+                     file.write(f'The Modularity value for the selected threshold:{Q_value}\n')
+                     file.write(f'Number of clusters: {len(set(label))}')
+                     file.write('')
+
+                # label_remove, label_without_remove = labels[0], labels[1]
+                plot_labels(image_list[i], label, number_blocks=14)
+
+
+                pdf = FPDF()
+                pdf.add_page()
+                pdf.set_font("Arial", size=12)
+                with open('./merge_pdf/meta.csv', 'r') as file:
+                    reader = csv.reader(file)
+                    for row in reader:
+                        pdf.cell(200, 10, txt=", ".join(row), ln=True)
+                pdf.output("./merge_pdf/meta.pdf")
+                os.remove('./merge_pdf/meta.csv')
+
+                pdf = FPDF()
+                pdf.add_page()
+                pdf.set_font("Arial", size=10)
+                with open('./merge_pdf/threshold_data.csv', 'r') as file:
+                    reader = csv.reader(file)
+                    for row in reader:
+                        pdf.cell(200, 10, txt=", ".join(row), ln=True)
+                pdf.output("./merge_pdf/threshold_data.pdf")
+                os.remove('./merge_pdf/threshold_data.csv')
+
+                target_path = r'./merge_pdf'
+                pdf_lst = ['meta.pdf', 'threshold_data.pdf', 'threshold.pdf', 'merge.pdf']
+                pdf_lst = [os.path.join(target_path, filename) for filename in pdf_lst]
+
+                file_merger = PdfFileMerger()
+                for pdf in pdf_lst:
+                    file_merger.append(pdf, import_bookmarks=False)
+
+                file_merger.write('./merge_output/'+str(file_id)+'.pdf')
+                file_id +=1
+
+        torch.save(node_list, 'node_info.pth')
+
+
+
+
 
     elif args.process == 'SDP':
         # worst
         # image = Image.open(r'./data/flower_photos/tulips/132538272_63658146d9_n.jpg')
         # best
-        image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
+        # image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
         # correct sunflower
         # image = Image.open(r'./data/flower_photos/sunflowers/4932736308_827012cff2.jpg')
         # image = Image.open(r'./data/flower_photos/sunflowers/3001536784_3bfd101b23_n.jpg')
@@ -295,19 +390,23 @@ def main():
         # image = Image.open(r'./data/flower_photos/sunflowers/22203670478_9ec5c2700b_n.jpg')
         # image = Image.open(r'./data/flower_photos/sunflowers/4528959364_fa544b0f4e_m.jpg')
         # Random
-        # image = Image.open(r'./data/flower_photos/tulips/466409031_4c10294db5_m.jpg')
+        #image = Image.open(r'./data/flower_photos/tulips/466409031_4c10294db5_m.jpg')
         # image = Image.open(r'./data/flower_photos/tulips/16862351376_f0fcc6fc91_n.jpg')
         # image = Image.open(r'./data/flower_photos/tulips/6934951920_d43ff8b78d.jpg')
+        # image = Image.open(r'./data/flower_photos/sunflowers/15243175532_ac28c48e14_m.jpg')
+        # image = Image.open(r'./data/flower_photos/sunflowers/4989952542_35f2cdd5e2_n.jpg')
         # image = Image.open(r'./data/flower_photos/daisy/5665838969_fe217988b9_m.jpg')
         # image = Image.open(r'./data/flower_photos/daisy/14163875973_467224aaf5_m.jpg')
         # image = Image.open(r'./data/flower_photos/daisy/20773528301_008fcbc5a1_n.jpg')
+        image_path = './data/flower_photos/dandelion/5776879272_95008399c3.jpg'
+        image = Image.open(image_path)
 
         # Noise
-        # randomnoise = np.random.normal(0, 1, (244,244,3))_
-        matrix = np.random.randint(256, size=(244,244,3))
-        # image = Image.fromarray(matrix.astype(np.uint8))
-        plt.imshow(image)
-        plt.show()
+        # randomnoise = np.random.normal(0, 1, (244,244,3))
+        #matrix = np.random.randint(256, size=(244,244,3))
+        #image = Image.fromarray(matrix.astype(np.uint8))
+        # plt.imshow(image)
+        # plt.show()
 
 
         mean = [0.46545458, 0.4257078, 0.3047903]
@@ -319,6 +418,8 @@ def main():
                                          transforms.ToTensor(),
                                          transforms.Normalize(mean, std)])
         tensorimage = tfs(image)
+
+        # tensorimage = next(iter(test_dataloader))[0][0]
         single = [rearrange(tensorimage, 'H W C -> 1 H W C') , torch.Tensor(1)]
         att_weights = get_attention(device, single, model)
         mat = att_weights[0][0][0]
@@ -331,7 +432,11 @@ def main():
 
         # TODO: fix type
         # TODO: set return type of create_cluster
-        embeddings = create_cluster(mat.cpu(),'sdp', 3, f'./images/{0}/cluster_{0}.png')
+        embeddings = create_cluster(mat.cpu(),'infomap', 3, f'./images/{0}/cluster_{0}.png')
+
+
+
+        plot_labels(image_path, embeddings, number_blocks = 14)
         # plt.matshow(embeddings)
         labels = some_data[1]
         pred = model(some_data[0].to(device))
@@ -344,9 +449,12 @@ def main():
         # plt.plot(range(1,10), scores)
         # plt.title("Best image clustering result")
         # plt.show()
-        db = DBSCAN(eps=0.25, min_samples=2).fit(embeddings)
+        hdb = HDBSCAN(min_cluster_size=5)
+        hdb.fit(embeddings)
+        # db = DBSCAN(eps=0.25, min_samples=2).fit(embeddings)
         # op = OPTICS(min_samples=2).fit(embeddings)
-
+        colors_list = list(mcd.XKCD_COLORS.values())
+        c = [colors_list[i] for i in hdb.labels_]
         m = len(embeddings[0])
         if m == 2:
             fig = plt.figure()
@@ -358,13 +466,16 @@ def main():
         else:
             fig = plt.figure()
             ax = fig.add_subplot(projection='3d')
-            ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings], c=db.labels_)
+            ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings], c=c)
             ax.set_xlabel('0th dim')
             ax.set_ylabel('1st dim')
             ax.set_zlabel('2nd dim')
             plt.show()
         labels = some_data[1]
         pred = model(some_data[0].to(device))
+        print(*hdb.labels_, sep=", ")
+        plt.imshow(image)
+        plt.show()
         scores = list()
         for i in range(1,10):
             kmeans = KMeans(init='k-means++', n_clusters=i)
