@@ -44,7 +44,7 @@ def train(train_dataloader,
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
             optimizer.zero_grad()
-            outputs = model(inputs)
+            outputs = model(inputs).logits
             loss = criterion(outputs, labels)
             loss.backward()
             optimizer.step()
@@ -63,7 +63,7 @@ def train(train_dataloader,
         model.eval()
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
-            outputs = model(inputs)
+            outputs = model(inputs).logits
             loss = criterion(outputs, labels)
             running_verification += torch.eq(torch.max(outputs, 1)[1], labels).sum()
             loss_verification += loss.item()
@@ -143,7 +143,8 @@ def main():
                   patch_size,
                   args.dimensions,
                   args.depth,
-                  heads = args.heads)
+                  heads = args.heads,
+                  num_classes=n_classes)
 
     if args.continue_training:
         model.load_state_dict(torch.load(args.path))

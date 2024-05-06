@@ -56,15 +56,15 @@ def get_transforms(data_set):
 
 def get_classes(data_set):
     if data_set == 'cifar10':
-        classes = ('plane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse',
-               'ship', 'truck')
+        classes = ['plane', 'car', 'bird', 'cat', 'deer', 'dog', 'frog', 'horse',
+               'ship', 'truck']
         return classes
     elif data_set == 'cinic10':
-        classes = ('airplane', 'automobile', 'bird', 'cat',
-                   'deer', 'dog', 'frog', 'horse', 'ship', 'truck')
+        classes = ['airplane', 'automobile', 'bird', 'cat',
+                   'deer', 'dog', 'frog', 'horse', 'ship', 'truck']
         return classes
     elif data_set == 'flower':
-        classes = ('daisy', 'dandelion', 'roses', 'sunflowers', 'tulips')
+        classes = ['daisy', 'dandelion', 'roses', 'sunflowers', 'tulips']
         return classes
     elif data_set == 'fashionmnist':
         return datasets.FashionMNIST.classes
@@ -261,7 +261,7 @@ def get_fashionmnist_data(batch_size):
     return train_dataloader, test_dataloader, val_dataloader, classes
 
 
-def get_data_set(dataset, batch_size):
+def get_data_set(dataset, batch_size) -> tuple[DataLoader, DataLoader, DataLoader, list[str]]:
     if dataset == 'fashionmnist':
         return get_fashionmnist_data(batch_size)
     elif dataset == 'cifar10':

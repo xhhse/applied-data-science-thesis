@@ -15,8 +15,10 @@ import numpy as np
 from sklearn.metrics import confusion_matrix
 from sklearn.cluster import KMeans
 import matplotlib.pyplot as plt
-from sklearn.cluster import DBSCAN, OPTICS
+from sklearn.cluster import HDBSCAN, DBSCAN, OPTICS
 from get_data import get_data_set, get_classes_transforms
+import matplotlib._color_data as mcd
+import seaborn as sns
 plt.rcParams.update({
     "font.family": "Latin Modern Roman"
 })
@@ -47,7 +49,7 @@ def test(test_dataloader, device, model, classes):
     with torch.no_grad():
         for data in test_dataloader:
             inputs, labels = data[0].to(device), data[1].to(device)
-            outputs = model(inputs)
+            outputs = model(inputs).logits
             true_label.extend(labels.cpu().numpy())
             _, predictions = torch.max(outputs, 1)
             pred_label.extend(predictions.cpu().numpy())
@@ -94,25 +96,31 @@ def extract_attention_vit(device: str, data: torch.Tensor, model: ViT) -> list[t
     # print(images)
     images = images.to(device)
     patches = model.patch.forward(images)
+    plot_titles = list()
+    ts = list()
+    ts.append(get_histogram(patches, 0))
+    plot_titles.append('Patches')
     trans = model.trans
     weights_for_layers = list()
-    for layer in trans:
-        print(layer.msa)
-        _, weights = layer.msa(patches, needs_weights=True)
-        weights_for_layers.append(weights)
-    return weights_for_layers
-
-def extract_attention_vit_backup(device: str, data: torch.Tensor, model: ViT) -> list[torch.Tensor]:
-    images, label = data
-    # print(images)
-    images = images.to(device)
-    patches = model.patch.forward(images)
-    trans = model.trans
-    weights_for_layers = list()
-    for layer in trans:
-        _, weights = layer.msa.multihead_attn(
+    for i, layer in enumerate(trans):
+        out, weights = layer.msa.multihead_attn(
                 patches, patches, patches, need_weights=True, average_attn_weights = False)
+        ts.append(get_histogram(weights, 0))
+        plot_titles.append(f'Attention weights layer {i}')
+        ts.append(get_histogram(out, 0))
+        plot_titles.append(f'Out layer {i}')
+        after_mlp = layer.msa.forward(patches)
+        plot_titles.append(f'MLP layer {i}')
         weights_for_layers.append(weights)
+        ts.append(get_histogram(after_mlp, 0))
+    n_ts = len(ts)
+    fig, axes = plt.subplots(n_ts//5+1, 4, figsize=(15, 12))
+    axes = axes.flatten()
+    for i, data in enumerate(ts):
+        sns.histplot(data, ax=axes[i], bins=100, kde=True)
+        axes[i].set_title(plot_titles[i])
+    plt.tight_layout()
+    plt.show()
     return weights_for_layers
 
 def extract_attention_logreg(device:str, data: torch.Tensor, model: nn.Sequential) -> list[torch.Tensor]:
@@ -130,6 +138,17 @@ def get_attention(device:str, data: torch.Tensor, model: ViT | nn.Sequential) ->
     elif type(model) == nn.Sequential:
         return extract_attention_logreg(device, data, model)
     raise ValueError("Must support getting attention from model")
+
+
+def get_histogram(mat, image_id):
+    T = mat.clone().detach().requires_grad_(False)
+    T = T[image_id].squeeze()
+    T = torch.nn.functional.normalize(T, dim=1)
+
+    T2 = torch.matmul(T, T.transpose(0,1))
+    # Remove where i = j
+    mask = ~torch.eye(T.size(0), dtype=torch.bool).to('cuda')
+    return T2[mask].flatten().cpu()
 
 
 def find_image(model, path, composed_transforms, device):
@@ -318,8 +337,10 @@ def main():
     parser.add_argument('--label-pair', type=tuple_type, default=(1, 2), help='Label pairs for comparing clusterings')
 
     args = parser.parse_args()
-
-    args = parser.parse_args()
+    train_dataloader, test_dataloader, val_dataloader, classes = get_data_set(args.dataset, args.batch_size)
+    image_height, image_width, image_channels = get_image_size(test_dataloader)
+    n_classes = len(classes)
+    print(n_classes)
 
     # Get cpu, gpu or mps device for training.
     device = (
@@ -346,6 +367,14 @@ def main():
     #    image_height = input_tensor.shape[2]
     #    image_width = input_tensor.shape[3]
     #    image_channels = input_tensor.shape[1]
+    if args.process == 'analyze' or args.process == 'eval':
+        pass
+        # image = Image.open(args.img)
+        # composed_transforms, classes = get_classes_transforms(args.dataset)
+        # input_tensor = composed_transforms(image).unsqueeze(0).to(device)
+        # image_height = input_tensor.shape[2]
+        # image_width = input_tensor.shape[3]
+        # image_channels = input_tensor.shape[1]
 
     image_size = (image_height, image_width, image_channels)
     patch_size = (args.patch_height, args.patch_width)
@@ -363,14 +392,17 @@ def main():
                   patch_size,
                   args.dimensions,
                   args.depth,
-                  heads = args.heads)
+                  heads = args.heads,
+                  emb_drop = args.emb_drop,
+                  num_classes=n_classes)
+
     model.load_state_dict(torch.load(args.path))
     model.to(device)
 
     if args.process == 'eval':
         test(test_dataloader, device, model, classes)
         model.load_state_dict(torch.load(args.path))
-        true_label, pred_label = test(test_dataloader, device, model, classes, operation=args.process)
+        true_label, pred_label = test(test_dataloader, device, model, classes)
         cf_matrix = confusion_matrix(true_label, pred_label)
         plot_confusion_matrix(conf_mat=cf_matrix,
                               colorbar=True,
@@ -402,7 +434,7 @@ def main():
         # worst
         # image = Image.open(r'./data/flower_photos/tulips/132538272_63658146d9_n.jpg')
         # best
-        image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
+        # image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
         # correct sunflower
         # image = Image.open(r'./data/flower_photos/sunflowers/4932736308_827012cff2.jpg')
         # image = Image.open(r'./data/flower_photos/sunflowers/3001536784_3bfd101b23_n.jpg')
@@ -415,16 +447,19 @@ def main():
         # image = Image.open(r'./data/flower_photos/tulips/466409031_4c10294db5_m.jpg')
         # image = Image.open(r'./data/flower_photos/tulips/16862351376_f0fcc6fc91_n.jpg')
         # image = Image.open(r'./data/flower_photos/tulips/6934951920_d43ff8b78d.jpg')
+        # image = Image.open(r'./data/flower_photos/sunflowers/15243175532_ac28c48e14_m.jpg')
+        # image = Image.open(r'./data/flower_photos/sunflowers/4989952542_35f2cdd5e2_n.jpg')
         # image = Image.open(r'./data/flower_photos/daisy/5665838969_fe217988b9_m.jpg')
         # image = Image.open(r'./data/flower_photos/daisy/14163875973_467224aaf5_m.jpg')
         # image = Image.open(r'./data/flower_photos/daisy/20773528301_008fcbc5a1_n.jpg')
 
         # Noise
         # randomnoise = np.random.normal(0, 1, (244,244,3))_
-        matrix = np.random.randint(256, size=(244,244,3))
+        # matrix = np.random.randint(256, size=(244,244,3))
         # image = Image.fromarray(matrix.astype(np.uint8))
-        plt.imshow(image)
-        plt.show()
+        # plt.imshow(image)
+        # plt.show()
+        image = Image.open(r'./data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg')
 
         mean = [0.46545458, 0.4257078, 0.3047903]
         std = [0.297482, 0.26868078, 0.29245248]
@@ -435,6 +470,8 @@ def main():
                                          transforms.ToTensor(),
                                          transforms.Normalize(mean, std)])
         tensorimage = tfs(image)
+
+        # tensorimage = next(iter(test_dataloader))[0][0]
         single = [rearrange(tensorimage, 'H W C -> 1 H W C') , torch.Tensor(1)]
         att_weights = get_attention(device, single, model)
         mat = att_weights[0][0][0]
@@ -447,7 +484,7 @@ def main():
 
         # TODO: fix type
         # TODO: set return type of create_cluster
-        embeddings = create_cluster(mat.cpu(),'sdp', 3, f'./images/{0}/cluster_{0}.png')
+        embeddings = create_cluster(mat.cpu(),'infomap', 3, f'./images/{0}/cluster_{0}.png')
         # plt.matshow(embeddings)
         labels = some_data[1]
         pred = model(some_data[0].to(device))
@@ -460,9 +497,12 @@ def main():
         # plt.plot(range(1,10), scores)
         # plt.title("Best image clustering result")
         # plt.show()
-        db = DBSCAN(eps=0.25, min_samples=2).fit(embeddings)
+        hdb = HDBSCAN(min_cluster_size=5)
+        hdb.fit(embeddings)
+        # db = DBSCAN(eps=0.25, min_samples=2).fit(embeddings)
         # op = OPTICS(min_samples=2).fit(embeddings)
-
+        colors_list = list(mcd.XKCD_COLORS.values())
+        c = [colors_list[i] for i in hdb.labels_]
         m = len(embeddings[0])
         if m == 2:
             fig = plt.figure()
@@ -474,13 +514,16 @@ def main():
         else:
             fig = plt.figure()
             ax = fig.add_subplot(projection='3d')
-            ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings], c=db.labels_)
+            ax.scatter([x[0] for x in embeddings], [x[1] for x in embeddings], [x[2] for x in embeddings], c=c)
             ax.set_xlabel('0th dim')
             ax.set_ylabel('1st dim')
             ax.set_zlabel('2nd dim')
             plt.show()
         labels = some_data[1]
         pred = model(some_data[0].to(device))
+        print(*hdb.labels_, sep=", ")
+        plt.imshow(image)
+        plt.show()
         scores = list()
         for i in range(1,10):
             kmeans = KMeans(init='k-means++', n_clusters=i)
@@ -519,20 +562,6 @@ def main():
         correct_pred, incorrect_pred = get_label_pairs(args.label_pair, img_path, true_label, pred_label)
         print(correct_pred, incorrect_pred)
         plot_clusterings(incorrect_pred, correct_pred, device, model, args.heads)
-    else:
-        train(train_dataloader,
-              val_dataloader,
-              device,
-              optimizer,
-              model,
-              criterion,
-              args.epochs,
-              args.batch_size,
-              args.path,
-              args.project)
-        print('Finished Training')
-        model.load_state_dict(torch.load(args.path))
-        test(test_dataloader, device, model, classes, operation='eval')
 
 
 if __name__ == '__main__':

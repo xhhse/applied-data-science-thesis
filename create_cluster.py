@@ -2,6 +2,7 @@
 
 import networkx as nx
 import matplotlib.pyplot as plt
+import seaborn as sns
 import numpy as np
 import torch
 import ctypes
@@ -9,6 +10,8 @@ from typing import cast
 from sklearn.cluster import HDBSCAN
 import matplotlib as matplotlib
 import SDPclustering as sdpclustering
+import matplotlib._color_data as mcd
+from infomap import Infomap
 
 class nodeStruct(ctypes.Structure):
     _fields_ = [("deg", ctypes.c_uint),
@@ -100,25 +103,109 @@ def pr_kmeans_clustering(adjacency_matrix: torch.Tensor, k: int, path: str):
         return assignment
 
 
-def sdp(adjacency_matrix, k):
+def get_adjmatrix(adjacency_matrix):
     adjacency_matrix = adjacency_matrix[1:, 1:]
-    adj = adjacency_matrix.detach().numpy()
-    plt.matshow(adj) #, norm=matplotlib.colors.LogNorm())
-    print(np.linalg.matrix_rank(adj))
-    plt.colorbar()
+    adj = adjacency_matrix.detach().numpy().T
+    # fig, axs = plt.subplots(1, 2)
+    # axs[0].imshow((adj + adj.T)/2) #, norm=matplotlib.colors.LogNorm())
+    # axs[1].imshow(adj) #, norm=matplotlib.colors.LogNorm())
+    # plt.colorbar()
+    # plt.show()
+    # shape = adj.shape
+    # flat = adj.flatten()
+    # idx = np.argsort(flat)[:-70]
+    # flat[idx] = 0
+    # adj = flat.reshape(shape)
+    # adj[adj < np.median(adj)] = 0
+
+    for i,row in enumerate(adj):
+        # print(sorted(row))
+        # sns.histplot(row, bins=80, kde=True, color='lightgreen', edgecolor='red')
+        # plt.title(f'{i}')
+        # plt.savefig(f'dist/{i}.png', dpi=300)
+        # plt.clf()
+        # print(np.max(row) - np.min(row))
+        row[row <= 0.006122] = 0
+    np.fill_diagonal(adj, 0)
+    # upper = np.triu(adj)
+    # lower = np.tril(adj)
+    # upper[upper>0] = 1
+    # lower[lower>0] = 1
+    # difference = upper - lower.T
+    # print(np.sum(difference, axis=None))
+    return adj
+
+
+def infomap(adjacency_matrix):
+    adj = get_adjmatrix(adjacency_matrix)
+    g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+    infomapWrapper = Infomap("--two-level --directed")
+
+    with open('graph.csv', 'w') as f:
+        f.write('from,to,weight\n')
+        for u,v,a in g.edges(data=True):
+            _ = infomapWrapper.addLink(u, v, a['weight'])
+            f.write(f'{u},{v},{a["weight"]}\n')
+    infomapWrapper.run()
+    with open('flow.csv', 'w') as f:
+        f.write('from,to,flow\n')
+        for u,v,flow in infomapWrapper.flow_links:
+            f.write(f'{u},{v},{flow}\n')
+    id2mod = {}
+    for node in infomapWrapper.tree:
+        if node.is_leaf:
+            id2mod[node.node_id] = node.module_id -1
+    # overflow = 1000
+    for i in range(196):
+        if i not in id2mod:
+            id2mod[i] = -1 #overflow
+            # overflow += 1
+    with open('labels.csv', 'w') as f:
+        f.write('node,label\n')
+        for node, label in sorted(id2mod.items()):
+            f.write(f'{node},{label}\n')
+    pos = nx.nx_pydot.graphviz_layout(g, prog='sfdp', root=None)
+    colors_list = list(mcd.XKCD_COLORS.values())
+    edge_colors = get_edge_colors(g, adj)
+    labels = [colors_list[mod] for id,mod in sorted(id2mod.items())]
+    plt.figure(figsize=(11.7,8.3))
+    nx.draw(g, pos=pos, arrows=True, node_color=labels, edge_color=edge_colors, with_labels=True)
+    plt.savefig('nx_graph.png', dpi=600)
     plt.show()
-    shape = adj.shape
-    flat = adj.flatten()
-    idx = np.argsort(flat)[:-1000]
-    flat[idx] = 0
-    adj = flat.reshape(shape)
-    print(np.linalg.matrix_rank(adj))
-    g = nx.from_numpy_array(adj.T)
+    return labels
+
+
+def get_edge_colors(g, adj):
+    cmap = sns.color_palette("plasma", as_cmap=True)
+    max_val = np.max(adj)
+    min_val = np.min(adj)
+    diff_val = max_val-min_val
+    edge_colors = list()
+    edge_color_dict = dict()
+    for u,v,a in g.edges(data=True):
+        color = cmap((a['weight']-min_val)/diff_val)
+        edge_colors.append(color)
+        # r,g,b,a = color
+        # a['color'] = f'#{round(255*r):02x}{round(255*g):02x}{round(255*b):02x}'
+        edge_color_dict[(u,v)] = color
+    return edge_colors
+
+
+def sdp(adjacency_matrix, k):
+    adj = get_adjmatrix(adjacency_matrix)
+    g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+    # nx.write_pajek(g, 'graph.pajek')
+    # print([mod for id,mod in sorted(id2mod.items())])
+
     max_diff, eigen_values, embeddings = sdpclustering.get_embeddings(g, 40, 100, 0, None)
-    hdb = HDBSCAN(min_cluster_size=20)
+    hdb = HDBSCAN(min_cluster_size=5)
     hdb.fit(embeddings)
-    plt.clf()
-    nx.draw(g, pos=nx.kamada_kawai_layout(g), node_color=hdb.labels_)
+    # pos = nx.kamada_kawai_layout(g)
+    pos = nx.nx_pydot.graphviz_layout(g, prog='sfdp', root=None)
+    colors_list = list(mcd.XKCD_COLORS.values())
+    c = [colors_list[i] for i in hdb.labels_]
+    edge_colors = get_edge_colors(g, adj)
+    nx.draw(g, pos=pos, arrows=True, node_color=c, edge_color=edge_colors, with_labels=True)
     plt.show()
     return embeddings
 
@@ -128,6 +215,8 @@ def create_cluster(adjacency_matrix: torch.Tensor, technique: str, k: int, path:
         return spectral_clustering(adjacency_matrix, k)
     elif technique == 'sdp':
         return sdp(adjacency_matrix, k)
+    elif technique == 'infomap':
+        return infomap(adjacency_matrix)
     elif technique=='kmeans':
         return pr_kmeans_clustering(adjacency_matrix, k, path)
 
