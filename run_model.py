@@ -19,6 +19,15 @@ from sklearn.cluster import HDBSCAN, DBSCAN, OPTICS
 from get_data import get_data_set, get_classes_transforms
 import matplotlib._color_data as mcd
 import seaborn as sns
+from fpdf import FPDF
+from reportlab.platypus import SimpleDocTemplate, Paragraph
+from reportlab.lib.styles import getSampleStyleSheet
+from plot_cluster import plot_labels
+import os
+import glob
+from PyPDF2 import PdfFileMerger
+import csv
+
 plt.rcParams.update({
     "font.family": "Latin Modern Roman"
 })
@@ -378,6 +387,8 @@ def main():
 
     image_size = (image_height, image_width, image_channels)
     patch_size = (args.patch_height, args.patch_width)
+    print(n_classes)
+    # n_classes = 10
 
     if args.logreg:
         model = get_logreg_model(image_size,
@@ -417,18 +428,98 @@ def main():
         find_image(model, args.path, composed_transforms, device)
     elif args.process == 'analyze':
         with torch.no_grad():
-            # TODO: We have a possibly unbound error here. It should not exist
-            # I need to refactor to fix it so I am leaving it for now.
-            prob = model(input_tensor)[0]
-            for i in range(len(prob)):
-                print(f'The probability for {classes[i]}: {prob[i] * 100:.6f}%')
+            image_list = torch.load('test_image.pth')
+            image_label = torch.load('test_label.pth')
+            #image_list = ['./data/flower_photos/dandelion/5776879272_95008399c3.jpg']
+            #image_label = [1]
+            X1 = np.random.randint(low=0, high=len(image_list), size=(10,))
+            file_id = 0
+            nodesincluster = []
+            for i in X1:
+                print(image_list[i])
+                directory = 'report'
+                dir_path = os.path.dirname(os.path.realpath(__file__))
+                path = os.path.join(dir_path, directory)
+                if os.path.isdir(path):
+                    files = glob.glob('./report/*')
+                    for f in files:
+                        os.remove(f)
 
-        # TODO: We have a possibly unbound error here. It should not exist
-        # I need to refactor to fix it so I am leaving it for now.
-        att_weights = get_attention(device, input_tensor, model)[0].squeeze()
-        # TODO: We have a possibly unbound error here. It should not exist
-        # I need to refactor to fix it so I am leaving it for now.
-        plot_image(att_weights, image, (image_height, image_width, image_channels), (args.patch_height, args.patch_width), args.query_id)
+                    os.rmdir(path)
+                    os.makedirs(path)
+                else:
+                    os.makedirs(path)
+                image = Image.open(image_list[i])
+                mean = [0.46545458, 0.4257078, 0.3047903]
+                std = [0.297482, 0.26868078, 0.29245248]
+                random.seed(1)
+                tfs = transforms.Compose([transforms.RandomResizedCrop(224),
+                                          transforms.ToTensor(),
+                                          transforms.Normalize(mean, std)])
+                tensorimage = tfs(image).unsqueeze(0).to(device)
+                logits = model(tensorimage).cpu()
+                _, pred = torch.max(logits, 1)
+                prob = torch.nn.functional.softmax(logits, dim = 1)[0]
+
+
+
+                input_image = tfs(image)
+                single = [rearrange(input_image, 'H W C -> 1 H W C'), torch.Tensor(1)]
+                att_weights = get_attention(device, single, model)
+                mat = att_weights[0][0][0]
+                threshold, Q_value, label, node_list = create_cluster(mat.cpu(), 'infomap', 3, f'./images/{0}/cluster_{0}.png')
+                nodesincluster.append(node_list)
+                with open("./merge_pdf/meta.csv", "w") as file:
+                     file.write('*************************************************************\n')
+                     file.write(f'Input image:{image_list[i]}\n'
+                           f'Correct prediction {(pred == image_label[i]).item()}.\n'
+                           f'True label: {classes[image_label[i]]}, Predict label: {classes[pred]}\n'
+                           f'Probabiliy: {prob}\n')
+                     file.write(f'The selected threshold: {threshold}\n')
+                     file.write(f'The Modularity value for the selected threshold:{Q_value}\n')
+                     file.write(f'Number of clusters: {len(set(label))}')
+                     file.write('')
+
+                # label_remove, label_without_remove = labels[0], labels[1]
+                plot_labels(image_list[i], label, number_blocks=14)
+
+
+                pdf = FPDF()
+                pdf.add_page()
+                pdf.set_font("Arial", size=12)
+                with open('./merge_pdf/meta.csv', 'r') as file:
+                    reader = csv.reader(file)
+                    for row in reader:
+                        pdf.cell(200, 10, txt=", ".join(row), ln=True)
+                pdf.output("./merge_pdf/meta.pdf")
+                os.remove('./merge_pdf/meta.csv')
+
+                pdf = FPDF()
+                pdf.add_page()
+                pdf.set_font("Arial", size=10)
+                with open('./merge_pdf/threshold_data.csv', 'r') as file:
+                    reader = csv.reader(file)
+                    for row in reader:
+                        pdf.cell(200, 10, txt=", ".join(row), ln=True)
+                pdf.output("./merge_pdf/threshold_data.pdf")
+                os.remove('./merge_pdf/threshold_data.csv')
+
+                target_path = r'./merge_pdf'
+                pdf_lst = ['meta.pdf', 'threshold_data.pdf', 'threshold.pdf', 'merge.pdf']
+                pdf_lst = [os.path.join(target_path, filename) for filename in pdf_lst]
+
+                file_merger = PdfFileMerger()
+                for pdf in pdf_lst:
+                    file_merger.append(pdf, import_bookmarks=False)
+
+                file_merger.write('./merge_output/'+str(file_id)+'.pdf')
+                file_id +=1
+
+        torch.save(node_list, 'node_info.pth')
+
+
+
+
 
     elif args.process == 'SDP':
         # worst
@@ -444,7 +535,7 @@ def main():
         # image = Image.open(r'./data/flower_photos/sunflowers/22203670478_9ec5c2700b_n.jpg')
         # image = Image.open(r'./data/flower_photos/sunflowers/4528959364_fa544b0f4e_m.jpg')
         # Random
-        # image = Image.open(r'./data/flower_photos/tulips/466409031_4c10294db5_m.jpg')
+        #image = Image.open(r'./data/flower_photos/tulips/466409031_4c10294db5_m.jpg')
         # image = Image.open(r'./data/flower_photos/tulips/16862351376_f0fcc6fc91_n.jpg')
         # image = Image.open(r'./data/flower_photos/tulips/6934951920_d43ff8b78d.jpg')
         # image = Image.open(r'./data/flower_photos/sunflowers/15243175532_ac28c48e14_m.jpg')
@@ -452,6 +543,8 @@ def main():
         # image = Image.open(r'./data/flower_photos/daisy/5665838969_fe217988b9_m.jpg')
         # image = Image.open(r'./data/flower_photos/daisy/14163875973_467224aaf5_m.jpg')
         # image = Image.open(r'./data/flower_photos/daisy/20773528301_008fcbc5a1_n.jpg')
+        image_path = './data/flower_photos/dandelion/5776879272_95008399c3.jpg'
+        image = Image.open(image_path)
 
         # Noise
         # randomnoise = np.random.normal(0, 1, (244,244,3))_
@@ -460,6 +553,11 @@ def main():
         # plt.imshow(image)
         # plt.show()
         image = Image.open(r'./data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg')
+        # randomnoise = np.random.normal(0, 1, (244,244,3))
+        #matrix = np.random.randint(256, size=(244,244,3))
+        #image = Image.fromarray(matrix.astype(np.uint8))
+        # plt.imshow(image)
+        # plt.show()
 
         mean = [0.46545458, 0.4257078, 0.3047903]
         std = [0.297482, 0.26868078, 0.29245248]
@@ -485,6 +583,10 @@ def main():
         # TODO: fix type
         # TODO: set return type of create_cluster
         embeddings = create_cluster(mat.cpu(),'infomap', 3, f'./images/{0}/cluster_{0}.png')
+
+
+
+        plot_labels(image_path, embeddings, number_blocks = 14)
         # plt.matshow(embeddings)
         labels = some_data[1]
         pred = model(some_data[0].to(device))
