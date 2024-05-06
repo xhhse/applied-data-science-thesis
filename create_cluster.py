@@ -125,7 +125,7 @@ def get_adjmatrix(adjacency_matrix):
         # plt.savefig(f'dist/{i}.png', dpi=300)
         # plt.clf()
         # print(np.max(row) - np.min(row))
-        row[row <= 0.005] = 0
+        row[row <= 0.006122] = 0
     np.fill_diagonal(adj, 0)
     # upper = np.triu(adj)
     # lower = np.tril(adj)
@@ -168,7 +168,9 @@ def infomap(adjacency_matrix):
     colors_list = list(mcd.XKCD_COLORS.values())
     edge_colors = get_edge_colors(g, adj)
     labels = [colors_list[mod] for id,mod in sorted(id2mod.items())]
+    plt.figure(figsize=(11.7,8.3))
     nx.draw(g, pos=pos, arrows=True, node_color=labels, edge_color=edge_colors, with_labels=True)
+    plt.savefig('nx_graph.png', dpi=600)
     plt.show()
     return labels
 

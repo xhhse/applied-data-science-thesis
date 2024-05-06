@@ -18,6 +18,7 @@ import matplotlib.pyplot as plt
 from sklearn.cluster import HDBSCAN, DBSCAN, OPTICS
 from get_data import get_data_set, get_classes_transforms
 import matplotlib._color_data as mcd
+import seaborn as sns
 plt.rcParams.update({
     "font.family": "Latin Modern Roman"
 })
@@ -95,12 +96,31 @@ def extract_attention_vit(device: str, data: torch.Tensor, model: ViT) -> list[t
     # print(images)
     images = images.to(device)
     patches = model.patch.forward(images)
+    plot_titles = list()
+    ts = list()
+    ts.append(get_histogram(patches, 0))
+    plot_titles.append('Patches')
     trans = model.trans
     weights_for_layers = list()
-    for layer in trans:
-        _, weights = layer.msa.multihead_attn(
+    for i, layer in enumerate(trans):
+        out, weights = layer.msa.multihead_attn(
                 patches, patches, patches, need_weights=True, average_attn_weights = False)
+        ts.append(get_histogram(weights, 0))
+        plot_titles.append(f'Attention weights layer {i}')
+        ts.append(get_histogram(out, 0))
+        plot_titles.append(f'Out layer {i}')
+        after_mlp = layer.msa.forward(patches)
+        plot_titles.append(f'MLP layer {i}')
         weights_for_layers.append(weights)
+        ts.append(get_histogram(after_mlp, 0))
+    n_ts = len(ts)
+    fig, axes = plt.subplots(n_ts//5+1, 4, figsize=(15, 12))
+    axes = axes.flatten()
+    for i, data in enumerate(ts):
+        sns.histplot(data, ax=axes[i], bins=100, kde=True)
+        axes[i].set_title(plot_titles[i])
+    plt.tight_layout()
+    plt.show()
     return weights_for_layers
 
 
@@ -119,6 +139,17 @@ def get_attention(device:str, data: torch.Tensor, model: ViT | nn.Sequential) ->
     elif type(model) == nn.Sequential:
         return extract_attention_logreg(device, data, model)
     raise ValueError("Must support getting attention from model")
+
+
+def get_histogram(mat, image_id):
+    T = mat.clone().detach().requires_grad_(False)
+    T = T[image_id].squeeze()
+    T = torch.nn.functional.normalize(T, dim=1)
+
+    T2 = torch.matmul(T, T.transpose(0,1))
+    # Remove where i = j
+    mask = ~torch.eye(T.size(0), dtype=torch.bool).to('cuda')
+    return T2[mask].flatten().cpu()
 
 
 def find_image(model, path, composed_transforms, device):
@@ -293,7 +324,7 @@ def main():
         # best
         # image = Image.open(r'./data/flower_photos/daisy/169371301_d9b91a2a42.jpg')
         # correct sunflower
-        image = Image.open(r'./data/flower_photos/sunflowers/4932736308_827012cff2.jpg')
+        # image = Image.open(r'./data/flower_photos/sunflowers/4932736308_827012cff2.jpg')
         # image = Image.open(r'./data/flower_photos/sunflowers/3001536784_3bfd101b23_n.jpg')
         # image = Image.open(r'./data/flower_photos/sunflowers/6606753075_72ee32aa30_m.jpg')
         # Incorrect Sunflower
@@ -312,10 +343,11 @@ def main():
 
         # Noise
         # randomnoise = np.random.normal(0, 1, (244,244,3))_
-        matrix = np.random.randint(256, size=(244,244,3))
+        # matrix = np.random.randint(256, size=(244,244,3))
         # image = Image.fromarray(matrix.astype(np.uint8))
         # plt.imshow(image)
         # plt.show()
+        image = Image.open(r'./data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg')
 
 
         mean = [0.46545458, 0.4257078, 0.3047903]
@@ -341,7 +373,7 @@ def main():
 
         # TODO: fix type
         # TODO: set return type of create_cluster
-        embeddings = create_cluster(mat.cpu(),'sdp', 3, f'./images/{0}/cluster_{0}.png')
+        embeddings = create_cluster(mat.cpu(),'infomap', 3, f'./images/{0}/cluster_{0}.png')
         # plt.matshow(embeddings)
         labels = some_data[1]
         pred = model(some_data[0].to(device))

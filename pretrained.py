@@ -64,13 +64,15 @@ else:
     batch_images, batch_labels = next(iter(testdl))
 
 out = model(batch_images.to('cuda'), output_attentions=True, output_hidden_states=True)
-hidden_states = out['hidden_states']
+attns = out['attentions']
+# hidden_states = out['hidden_states']
+hidden_states = attns
 
 corrs = [];
 image_id = 0
 for hs in hidden_states:
     T = hs.clone().detach().requires_grad_(False)
-    T = T[image_id].squeeze()
+    T = T[image_id][0].squeeze()
     T = torch.nn.functional.normalize(T, dim=1)
 
     T2 = torch.matmul(T, T.transpose(0,1))
@@ -79,20 +81,19 @@ for hs in hidden_states:
     corrs.append(T2[mask].flatten().cpu())
 print(len(corrs))
 titles = [f"Histogram for layer {i}" for i in range(len(corrs))]
-fig, axes = plt.subplots(4, 4, figsize=(15, 12))  # Adjust figsize as needed
+fig, axes = plt.subplots(4, 4, figsize=(15, 12))
 axes = axes.flatten()
-for i, data in enumerate(corrs):  # Replace your_data_list with your actual data
-    sns.histplot(data, ax=axes[i], bins=100, kde=True)  # Adjust options as needed
+for i, data in enumerate(corrs):
+    sns.histplot(data, ax=axes[i], bins=100, kde=True)
     axes[i].set_title(titles[i])
 plt.tight_layout()
 axes[-1].imshow(rearrange(batch_images[image_id], 'c h w -> h w c'))
 plt.show()
 
-attns = out['attentions']
 batch_size, num_heads, patch_size, sequence_length = attns[0].size()
 for layer in attns:
     batch_size, num_heads, patch_size, sequence_length = layer.size()
-    plt.imshow(layer[image_id][0].detach().cpu())
+    plt.imshow(layer[image_id][5].detach().cpu())
     plt.show()
 
 for i in range(num_heads):
