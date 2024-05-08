@@ -33,7 +33,7 @@ def get_transforms(data_set):
                                          transforms.RandomHorizontalFlip(),
                                          transforms.ToTensor(),
                                          transforms.Normalize(mean, std)])
-        flower_validate_tfs= transforms.Compose([transforms.Resize(256),
+        flower_validate_tfs= transforms.Compose([transforms.Resize(224),
                                        transforms.CenterCrop(224),
                                        transforms.ToTensor(),
                                        transforms.Normalize(mean, std)])
@@ -75,7 +75,7 @@ def get_classes(data_set):
 def get_classes_transforms(data_set):
     comp_trans = get_transforms(data_set)
     classes = get_classes(data_set)
-    return comp_trans['train'], classes
+    return comp_trans, classes
 
 
 def get_cifar10_data(batch_size):

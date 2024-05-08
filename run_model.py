@@ -5,6 +5,7 @@ from torch import nn
 from einops import rearrange
 from utils import highlight_grid, plot_confusion_matrix
 from torchvision import transforms
+from torchvision.transforms import v2
 from create_cluster import create_cluster
 import matplotlib.pyplot as plt
 import numpy as np
@@ -365,7 +366,7 @@ def main():
     if args.process == 'analyze':
         image = Image.open(args.img)
         composed_transforms, classes = get_classes_transforms(args.dataset)
-        input_tensor = composed_transforms(image).unsqueeze(0).to(device)
+        input_tensor = composed_transforms['train'](image).unsqueeze(0).to(device)
         image_height = input_tensor.shape[2]
         image_width = input_tensor.shape[3]
         image_channels = input_tensor.shape[1]
@@ -430,12 +431,13 @@ def main():
         composed_transforms, classes = get_classes_transforms(args.dataset)
         find_image(model, args.path, composed_transforms, device)
     elif args.process == 'analyze':
-        path='./data/flower_photos/tulips/132538272_63658146d9_n.jpg'
-        path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
-        #path = './data/flower_photos/sunflowers/1043442695_4556c4c13d_n.jpg'
+        # path='./data/flower_photos/tulips/132538272_63658146d9_n.jpg'
+        # path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
+        path = './data/flower_photos/sunflowers/1043442695_4556c4c13d_n.jpg'
         # path = './data/flower_photos/sunflowers/14741813010_5d44e33088_n.jpg'
         # path = 'test.png'
         # path = './data/flower_photos/roses/7865295712_bcc94d120c.jpg'
+        composed_transforms, classes = get_classes_transforms(args.dataset)
         cluster_method = 'louvain'
         with torch.no_grad():
             directory = 'result'
@@ -452,12 +454,17 @@ def main():
             image = Image.open(path)
             # image = Image.open(path).convert('RGB')
 
-            mean = [0.46545458, 0.4257078, 0.3047903]
-            std = [0.297482, 0.26868078, 0.29245248]
+            mean = np.asarray([0.46545458, 0.4257078, 0.3047903])
+            std = np.asarray([0.297482, 0.26868078, 0.29245248])
             random.seed(1)
-            tfs = transforms.Compose([transforms.RandomResizedCrop(224),
-                                      transforms.ToTensor(),
-                                      transforms.Normalize(mean, std)])
+            print(composed_transforms)
+            tfs = composed_transforms['val']
+            undo_tfs = v2.Compose(
+                    [
+                        v2.Normalize( mean=-mean/std, std=[1/0.229, 1/0.224, 1/0.255]),
+                        v2.ToImage()
+                    ]
+                )
             tensorimage = tfs(image).unsqueeze(0).to(device)
 
             logits = model(tensorimage).cpu()
@@ -469,7 +476,8 @@ def main():
             att_weights = get_attention(device, single, model)
             mat = att_weights[0][0][0]
             threshold, Q_value, label, node_list = create_cluster(mat.cpu(), cluster_method, 3, f'./images/{0}/cluster_{0}.png')
-            plot_labels(path, label, number_blocks=14)
+            transformed_image = rearrange(undo_tfs(tensorimage).cpu().squeeze(), 'C H W -> H W C')
+            plot_labels(np.array(transformed_image), label, number_blocks=14)
 
 
 

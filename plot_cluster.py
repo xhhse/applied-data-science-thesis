@@ -2,8 +2,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 import cv2
 import pandas as pd
-from skimage.color import rgb2gray
-from skimage import data, exposure, img_as_float
 from PIL import Image
 import glob
 from fpdf import FPDF
@@ -27,9 +25,8 @@ def rgb2gray(rgb):
     return gray
 
 def plot_labels(image, label_list, number_blocks):
-    img = cv2.imread(image)
-    img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
-    img = cv2.resize(img, (224, 224))
+    # img = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+    img = image
     block_images, rows, cols = split_image(img, number_blocks)
     labels = set(label_list)
     print('Number of clusters:', len(labels))
