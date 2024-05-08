@@ -13,6 +13,9 @@ import SDPclustering as sdpclustering
 import matplotlib._color_data as mcd
 from infomap import Infomap
 import matplotlib.font_manager
+from networkx.algorithms.community import greedy_modularity_communities
+from networkx.algorithms.community import asyn_lpa_communities as lpa
+import networkx.algorithms.community as nx_comm
 
 class nodeStruct(ctypes.Structure):
     _fields_ = [("deg", ctypes.c_uint),
@@ -205,23 +208,31 @@ def sdp(adjacency_matrix, k):
     # agraph.draw('weighted_digraph.png', prog='sfdp')
     return embeddings
 
-def get_threshold(adjacency_matrix):
+def get_threshold_k(adjacency_matrix):
     adj = adjacency_matrix.detach().numpy().T
-
+    attn_weight_list = np.sort(adj.flatten())
+    #attn_weight_median = np.median(attn_weight_list)
+    attn_weight_median = np.percentile(attn_weight_list, 60)
+    weight_list = np.where(attn_weight_list>attn_weight_median)[0][0:500]
+    print(len(weight_list))
+    rows, cols = adj.shape[0], adj.shape[1]
     Q_value = []
     threshold_list = []
     k = []
     node_list = []
     im_label = []
+    cluster_sizes = []
     with open('./merge_pdf/threshold_data.csv', 'w') as f:
-        for h in range(1, 50):
-            threshold_value = h / 1960
+        for idx in weight_list:
+            thres = attn_weight_list[idx]
             for i, row in enumerate(adj):
-                row[row <= threshold_value] = 0
-
-            np.fill_diagonal(adj, 0)
-            g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
-            infomapWrapper = Infomap("--two-level --directed", silent=True, seed = 98, num_trials= 10)
+                row[row < thres] = 0
+            g = nx.DiGraph()
+            for row in range(rows):
+                for col in range(cols):
+                    if (row != col):
+                        g.add_edge(row, col, weight=adj[row, col])
+            infomapWrapper = Infomap("--two-level --directed", silent=True, seed = 98, num_trials= 10, weight_threshold=thres)
 
             for u, v, a in g.edges(data=True):
                 _ = infomapWrapper.addLink(u, v, a['weight'])
@@ -232,7 +243,6 @@ def get_threshold(adjacency_matrix):
             for node in infomapWrapper.tree:
                 if node.is_leaf:
                     id2mod[node.node_id] = node.module_id
-
             overflow = 1000
             for i in range(196):
                 if i not in id2mod:
@@ -250,16 +260,18 @@ def get_threshold(adjacency_matrix):
             communities = []
             for i in label:
                 communities.append(set(np.where(labels == i)[0]))
-            try:
+            if len(communities)<196:
                 Q = nx.community.modularity(g, communities)
+                print('Q value', Q)
+                print('number commuities', len(communities))
                 Q_value.append(Q)
-                threshold_list.append(threshold_value)
+                threshold_list.append(thres)
                 k.append(len(communities))
                 node_list.append(node_cluster)
                 im_label.append(id2mod)
                 no_overflow = overflow-1000
                 f.write('***************************************************\n')
-                f.write(f'Modularity: {Q:.6f} | Threshold: {threshold_value:.6f}\n'
+                f.write(f'Modularity: {Q:.6f} | Threshold: {thres:.6f}\n'
                         f'No of cluster: {len(communities):.0f} | no of overflow: {no_overflow :.0f}\n')
                 if no_overflow == 0:
                     f.write(f'Num of nodes in each cluster {node_cluster}\n')
@@ -267,26 +279,46 @@ def get_threshold(adjacency_matrix):
                 else:
                     f.write(f'Num of nodes in each cluster {node_cluster[:-no_overflow]}\n')
 
-                raise RuntimeError("Oops! You code ran into an error!")
-            except Exception:
-                pass
+                #raise RuntimeError("Oops! You code ran into an error!")
+            #except Exception:
+                #pass
             f.write('')
-
+    print('k list', k)
     id = [i for i, e in enumerate(k) if e > 1][0] - 1
     Q_value = Q_value[id:]
     threshold_list = threshold_list[id:]
     k = k[id:]
     im_label = im_label[id:]
     node_list = node_list[id:]
-    print('k', k)
-    id_k = np.where(np.array(k) < 20)[0][-1]
-    max_Q = np.max(np.array(Q_value)[:id_k])
+    id_k = np.where(np.array(k) < 3)[0]
+    print(k)
+    print(Q_value)
+    print(id_k)
+    max_Q = np.max([Q_value[i] for i in id_k])
+    print(max_Q)
     best_thres_id = int(np.where(Q_value == max_Q)[0][0])
 
     label_list = []
     for node, label in sorted(im_label[best_thres_id].items()):
          label_list.append(label)
 
+    fig, ax1 = plt.subplots()
+    plt.xlabel('Threshold')
+    plt.plot(k, Q_value, 'o-', linewidth=2, markersize=3, color='tab:blue')
+    # ax2 = ax1.twinx()
+    # ax1.set_ylabel('Modularity', color='tab:blue')
+    # ax1.plot(threshold_list, Q_value, 'o-', linewidth=2, markersize=3, color='tab:blue')
+    # ax1.tick_params(axis='y', labelcolor='tab:blue')
+    # ax2.set_ylabel('Number of clusters', color='red')
+    # ax2.plot(threshold_list, k, 'o', color='red', markersize=3)
+    # ax2.tick_params(axis='y', labelcolor='red')
+    # ax2.axvline(x=threshold_list[best_thres_id], color='black', label='Best threshold')
+    # ax2.legend()
+    plt.savefig('./merge_pdf/threshold.pdf')
+    plt.close(fig)
+    return threshold_list[best_thres_id], Q_value[best_thres_id], label_list, node_list[best_thres_id]
+
+def threshold_plot(threshold_list, Q_value, k, best_thres):
     fig, ax1 = plt.subplots()
     plt.xlabel('Threshold')
     ax2 = ax1.twinx()
@@ -296,21 +328,251 @@ def get_threshold(adjacency_matrix):
     ax2.set_ylabel('Number of clusters', color='red')
     ax2.plot(threshold_list, k, 'o', color='red', markersize=3)
     ax2.tick_params(axis='y', labelcolor='red')
-    ax2.axvline(x=threshold_list[best_thres_id], color='black', label='Best threshold')
+    ax2.axvline(x=best_thres, color='black', label='Best threshold')
     ax2.legend()
-    plt.savefig('./merge_pdf/threshold.pdf')
+    plt.savefig('./result/threshold.jpg')
+    plt.show()
     plt.close(fig)
+
+def get_threshold(adjacency_matrix):
+    #adj = adjacency_matrix.detach().numpy().T
+    Q_value = []
+    threshold_list = []
+    k = []
+    node_list = []
+    im_label = []
+    for h in range(1, 50):
+        adj = adjacency_matrix.detach().numpy().T
+        threshold_value = h / 1960
+        for i, row in enumerate(adj):
+            row[row <= threshold_value] = 0
+
+        np.fill_diagonal(adj, 0)
+        g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+        infomapWrapper = Infomap("--two-level --directed", silent=True, seed = 98)
+
+        for u, v, a in g.edges(data=True):
+            _ = infomapWrapper.addLink(u, v, a['weight'])
+
+        infomapWrapper.run()
+
+        id2mod = {}
+        for node in infomapWrapper.tree:
+            if node.is_leaf:
+                id2mod[node.node_id] = node.module_id
+
+        overflow = 1000
+        for i in range(196):
+            if i not in id2mod:
+                id2mod[i] = overflow
+                overflow += 1
+        labels = np.array([j for i, j in sorted(id2mod.items())])
+        label = set(labels)
+        label_dict = {}
+        for key, value in id2mod.items():
+            if value in label_dict.keys():
+                label_dict[value] |= {key}
+            else:
+                label_dict[value] = {key}
+        node_cluster = sorted([len(v) for k, v in label_dict.items()], reverse=True)
+        communities = []
+        for i in label:
+            communities.append(set(np.where(labels == i)[0]))
+        try:
+            Q = nx.community.modularity(g, communities)
+            Q_value.append(Q)
+            threshold_list.append(threshold_value)
+            k.append(len(communities))
+            node_list.append(node_cluster)
+            im_label.append(id2mod)
+            no_overflow = overflow-1000
+            if no_overflow == 0:
+                cluster_sizes.append(node_cluster)
+
+            raise RuntimeError("Oops! You code ran into an error!")
+        except Exception:
+            pass
+    id = [i for i, e in enumerate(k) if e > 1][0] - 1
+    Q_value = Q_value[id:]
+    threshold_list = threshold_list[id:]
+    k = k[id:]
+    im_label = im_label[id:]
+    node_list = node_list[id:]
+    id_k = np.where(np.array(k) < 10)[0]
+    max_Q = np.max([Q_value[i] for i in id_k])
+    best_thres_id = int(np.where(Q_value == max_Q)[0][0])
+
+    label_list = []
+    for node, label in sorted(im_label[best_thres_id].items()):
+         label_list.append(label)
+
+    best_thres = threshold_list[best_thres_id]
+
+    threshold_plot(threshold_list, Q_value, k, best_thres)
+
     return threshold_list[best_thres_id], Q_value[best_thres_id], label_list, node_list[best_thres_id]
 
 def infomap(adjacency_matrix):
     adjacency_matrix = adjacency_matrix[1:, 1:]
-    #threshold = [0.012244897959183673]
-    # Without removing edges
     thres, Q_value, lable_list, node_list = get_threshold(adjacency_matrix)
-
-
-
     return thres, Q_value, lable_list, node_list
+
+def draw_spring(G, com):
+    pos = nx.spring_layout(G)
+    NodeId = list(G.nodes())
+    node_size = [G.degree(i) ** 1.2 * 90 for i in NodeId]
+    plt.figure(figsize=(8, 6))
+    nx.draw(G, pos, with_labels=True, node_size=node_size, node_color='w', node_shape='.')
+    color_list = ['pink', 'orange', 'r', 'g', 'b', 'y', 'm', 'gray', 'black', 'c', 'brown']
+    for i in range(len(com)):
+        nx.draw_networkx_nodes(G, pos, nodelist=com[i], node_color=color_list[i])
+    plt.show()
+
+def louvain(adjacency_matrix):
+    adjacency_matrix = adjacency_matrix[1:, 1:]
+    Q_value = []
+    threshold_list = []
+    k = []
+    label = []
+    for h in range(1, 50):
+        adj = adjacency_matrix.detach().numpy().T
+        threshold_value = h / 1960
+        threshold_list.append(threshold_value)
+        for i, row in enumerate(adj):
+            row[row <= threshold_value] = 0
+
+        np.fill_diagonal(adj, 0)
+        g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+
+        com = nx_comm.louvain_communities(g, seed = 123)
+
+        label.append(com)
+        k.append(len(com))
+        Q = nx.community.modularity(g, com)
+        Q_value.append(Q)
+
+    id_k = np.where(np.array(k) < 10)[0]
+    max_Q = np.max([Q_value[i] for i in id_k])
+    best_thres_id = int(np.where(Q_value == max_Q)[0][0])
+    node_cluster = []
+    label_list = np.zeros(196)+1000
+    label_no = 0
+    for i in label[best_thres_id]:
+        node_cluster.append(len(i))
+        for j in i:
+            label_list[j] = label_no
+        label_no += 1
+    thres = threshold_list[best_thres_id]
+    best_thres = threshold_list[best_thres_id]
+
+    threshold_plot(threshold_list, Q_value, k, best_thres)
+    adj = adjacency_matrix.detach().numpy().T
+    for i, row in enumerate(adj):
+        row[row <= thres] = 0
+
+    np.fill_diagonal(adj, 0)
+    G = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+
+    draw_spring(G, list(label[best_thres_id]))
+    return thres, Q_value, label_list, node_cluster
+
+def label_propagation(adjacency_matrix):
+    adjacency_matrix = adjacency_matrix[1:, 1:]
+    Q_value = []
+    threshold_list = []
+    k = []
+    label = []
+    for h in range(1, 50):
+        adj = adjacency_matrix.detach().numpy().T
+        threshold_value = h / 1960
+        threshold_list.append(threshold_value)
+        for i, row in enumerate(adj):
+            row[row <= threshold_value] = 0
+
+        np.fill_diagonal(adj, 0)
+        g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+        com = list(lpa(g))
+
+        label.append(com)
+        k.append(len(com))
+        Q = nx.community.modularity(g, com)
+        Q_value.append(Q)
+
+    id_k = np.where(np.array(k) < 10)[0]
+    max_Q = np.max([Q_value[i] for i in id_k])
+    best_thres_id = int(np.where(Q_value == max_Q)[0][0])
+    node_cluster = []
+    label_list = np.zeros(196)+1000
+    label_no = 0
+    for i in label[best_thres_id]:
+        node_cluster.append(len(i))
+        for j in i:
+            label_list[j] = label_no
+        label_no += 1
+    thres = threshold_list[best_thres_id]
+    best_thres = threshold_list[best_thres_id]
+
+    threshold_plot(threshold_list, Q_value, k, best_thres)
+    adj = adjacency_matrix.detach().numpy().T
+    for i, row in enumerate(adj):
+        row[row <= thres] = 0
+
+    np.fill_diagonal(adj, 0)
+    G = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+
+    draw_spring(G, list(label[best_thres_id]))
+    return thres, Q_value, label_list, node_cluster
+
+def greedy_modularity(adjacency_matrix):
+    adjacency_matrix = adjacency_matrix[1:, 1:]
+    Q_value = []
+    threshold_list = []
+    k = []
+    label = []
+    for h in range(1, 50):
+        adj = adjacency_matrix.detach().numpy().T
+        threshold_value = h / 1960
+        threshold_list.append(threshold_value)
+        for i, row in enumerate(adj):
+            row[row <= threshold_value] = 0
+
+        np.fill_diagonal(adj, 0)
+        g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+
+        com = list(greedy_modularity_communities(g))
+
+        label.append(com)
+        k.append(len(com))
+        Q = nx.community.modularity(g, com)
+        Q_value.append(Q)
+
+    id_k = np.where(np.array(k) < 10)[0]
+    max_Q = np.max([Q_value[i] for i in id_k])
+    best_thres_id = int(np.where(Q_value == max_Q)[0][0])
+    node_cluster = []
+    label_list = np.zeros(196)+1000
+    label_no = 0
+    for i in label[best_thres_id]:
+        node_cluster.append(len(i))
+        for j in i:
+            label_list[j] = label_no
+        label_no += 1
+    thres = threshold_list[best_thres_id]
+    best_thres = threshold_list[best_thres_id]
+
+    threshold_plot(threshold_list, Q_value, k, best_thres)
+    adj = adjacency_matrix.detach().numpy().T
+    for i, row in enumerate(adj):
+        row[row <= thres] = 0
+
+    np.fill_diagonal(adj, 0)
+    G = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+
+    draw_spring(G, list(label[best_thres_id]))
+    return thres, Q_value, label_list, node_cluster
+
+
+
 def create_cluster(adjacency_matrix: torch.Tensor, technique: str, k: int, path: str):
     if technique == 'spectral':
         return spectral_clustering(adjacency_matrix, k)
@@ -318,6 +580,12 @@ def create_cluster(adjacency_matrix: torch.Tensor, technique: str, k: int, path:
         return sdp(adjacency_matrix, k)
     elif technique == 'infomap':
         return infomap(adjacency_matrix)
+    elif technique == 'louvain':
+        return louvain(adjacency_matrix)
+    elif technique == 'label_propagation':
+        return label_propagation(adjacency_matrix)
+    elif technique == 'greedy_modularity':
+        return greedy_modularity(adjacency_matrix)
     elif technique=='kmeans':
         return pr_kmeans_clustering(adjacency_matrix, k, path)
 

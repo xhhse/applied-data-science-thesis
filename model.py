@@ -6,8 +6,6 @@ from terminal_colors import BColors
 from einops import repeat
 import torch.nn.functional as F
 
-
-
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
         super().__init__()
