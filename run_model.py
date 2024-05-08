@@ -461,7 +461,7 @@ def main():
             tfs = composed_transforms['val']
             undo_tfs = v2.Compose(
                     [
-                        v2.Normalize( mean=-mean/std, std=[1/0.229, 1/0.224, 1/0.255]),
+                        v2.Normalize( mean=-mean/std, std=1/std),
                         v2.ToImage()
                     ]
                 )
