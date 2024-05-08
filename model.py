@@ -6,8 +6,6 @@ from terminal_colors import BColors
 from einops import repeat
 import torch.nn.functional as F
 
-
-
 class LogisticRegression(torch.nn.Module):
     def __init__(self, n_inputs, n_outputs):
         super().__init__()
@@ -136,7 +134,7 @@ def zero_top_n(array):
         values, indices = torch.topk(ary, n)
         for k in range(n):
             ary[indices[k]]=0
-            ary_reshape = torch.reshape(ary, (1, 197, 197))
+        ary_reshape = torch.reshape(ary, (1, 197, 197))
         output = torch.cat((output, ary_reshape))
     output = output.unsqueeze(1).to('cuda')
     return output
@@ -190,20 +188,22 @@ class TransformerBlock(nn.Module):
                  perceptron_drop = 0.1,
                  attn_drop = 0.0,
                  hidden_size = 3072,
-                 heads = 12):
+                 heads = 12,
+                 impl = 'PyTorch'):
         super().__init__()
 
-        #self.msa = MultiHeadSelfAttentionBlock(
-        #        dimensions=dimensions,
-        #        num_heads=heads,
-        #        attn_dropout=attn_drop)
-
-        self.msa = Attention(
-                dim=dimensions,
-                heads=heads,
-                dropout=attn_drop,
-                need_weights=False
-        )
+        if impl == 'PyTorch':
+            self.msa = MultiHeadSelfAttentionBlock(
+                    dimensions=dimensions,
+                    num_heads=heads,
+                    attn_dropout=attn_drop)
+        else:
+            self.msa = Attention(
+                    dim=dimensions,
+                    heads=heads,
+                    dropout=attn_drop,
+                    need_weights=False
+            )
 
         self.mlp = Perceptron(
                 embedding_dims=dimensions,
@@ -316,6 +316,7 @@ def get_one_layer_transformer(
             assert depth == 1,\
                     f'{BColors.FAIL} Only one layer of attention supported for now. '\
                     + f'{BColors.ENDC}'
+            msa = MultiHeadSelfAttentionBlock(dimensions, num_heads=heads)
             model = nn.Sequential(patch, msa, log_reg)
         return model
 
