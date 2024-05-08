@@ -169,3 +169,7 @@ webcolors==1.13
 webencodings==0.5.1
 websocket-client==1.7.0
 wget==3.2
+fpdf
+reportlab
+pypdf2
+openpyxl

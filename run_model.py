@@ -399,6 +399,9 @@ def main():
                        heads=args.heads,
                        num_classes=n_classes)
     else:
+        x = {'image_size': image_size, 'patch_size': patch_size, 'dimensions': args.dimensions,
+             'depth': args.depth, 'emb_drop': args.emb_drop, 'heads': args.heads, 'num_classes': n_classes}
+        print(x)
         model = ViT(image_size,
                   patch_size,
                   args.dimensions,
