@@ -47,7 +47,7 @@ def print_n_first_inputs(test_dataloader, device, model, classes, n):
                                   for j in range(n)))
 
 
-def test(test_dataloader, device, model, classes):
+def test(test_dataloader, device, model, classes, pretrained=False):
     correct_pred = {classname: 0 for classname in classes}
     total_pred = {classname: 0 for classname in classes}
 
@@ -59,7 +59,10 @@ def test(test_dataloader, device, model, classes):
     with torch.no_grad():
         for data in test_dataloader:
             inputs, labels = data[0].to(device), data[1].to(device)
-            outputs = model(inputs).logits
+            if pretrained:
+                outputs = model(inputs).logits
+            else:
+                outputs = model(inputs)
             true_label.extend(labels.cpu().numpy())
             _, predictions = torch.max(outputs, 1)
             pred_label.extend(predictions.cpu().numpy())
@@ -432,8 +435,8 @@ def main():
         find_image(model, args.path, composed_transforms, device)
     elif args.process == 'analyze':
         # path='./data/flower_photos/tulips/132538272_63658146d9_n.jpg'
-        # path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
-        path = './data/flower_photos/sunflowers/1043442695_4556c4c13d_n.jpg'
+        path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
+        # path = './data/flower_photos/sunflowers/1043442695_4556c4c13d_n.jpg'
         # path = './data/flower_photos/sunflowers/14741813010_5d44e33088_n.jpg'
         # path = 'test.png'
         # path = './data/flower_photos/roses/7865295712_bcc94d120c.jpg'

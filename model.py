@@ -5,9 +5,10 @@ from einops.layers.torch import Rearrange
 from terminal_colors import BColors
 from einops import repeat
 import torch.nn.functional as F
+import numpy as np
 
 class LogisticRegression(torch.nn.Module):
-    def __init__(self, n_inputs, n_outputs):
+    def __init__(self, n_inputs, n_outputs, classifier='gap', dimensions = None):
         super().__init__()
         # final_conv = nn.Conv2d(n_inputs, n_outputs, kernel_size=1)
         # self.classifier = nn.Sequential(
@@ -16,14 +17,27 @@ class LogisticRegression(torch.nn.Module):
         #     nn.ReLU(inplace=True),
         #     nn.AvgPool2d(n_inputs)
         # )
+        self.classifier = classifier
         self.flatten = Rearrange('N C D -> N (C D)')
-        self.linear = torch.nn.Linear(n_inputs, n_outputs)
-        self.n_outputs = n_outputs
+        if dimensions:
+            self.linear = nn.Sequential(
+                    torch.nn.Linear(n_inputs, dimensions),
+                    nn.GELU(),
+                    torch.nn.Linear(dimensions, n_outputs))
+        else:
+            self.linear = torch.nn.Linear(n_inputs, n_outputs)
+        # self.n_outputs = n_outputs
 
     def forward(self, x):
         # x = self.classifier(x)
-        # x = torch.mean(x.view(x.size(0), x.size(1), -1), dim=2)
-        x = self.flatten(x)
+        if self.classifier == 'gap':
+            x = torch.mean(x, dim=list(range(1, x.ndim - 1)))
+            # x = torch.mean(x.view(x.size(0), x.size(1), -1), dim=2)
+        elif self.classifier == 'token':
+            x = x[:,0]
+            x = self.flatten(x)
+        else:
+            x = self.flatten(x)
         x = self.linear(x)
         # x = nn.functional.softmax(self.linear(x), 1)
         # x = torch.sigmoid(self.linear(x))
@@ -69,9 +83,9 @@ class PatchEmbeddingLayer(nn.Module):
     def forward(self, x):
         x = self.patch_embeddings(x)
         num_in_batch, num_values, _ = x.shape
-        class_tokens = repeat(self.class_token, '1 1 d -> b 1 d', b=num_in_batch)
-        x = torch.cat((class_tokens, x), dim = 1)
-        x += self.position[:, :(num_values+1)]
+        # class_tokens = repeat(self.class_token, '1 1 d -> b 1 d', b=num_in_batch)
+        # x = torch.cat((class_tokens, x), dim = 1)
+        x += self.position[:, :(num_values)]
         x = self.dropout(x)
         return x
 
@@ -290,7 +304,7 @@ class ViT(nn.Module):
 
     def forward(self, x):
         x = self.patch(x)
-        x = self.trans(x)[:,0]
+        x = self.trans(x)
         x = x[:, None, :]
         x = self.classifier(x)
         return x

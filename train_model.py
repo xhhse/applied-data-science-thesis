@@ -18,7 +18,8 @@ def train(train_dataloader,
           num_epochs,
           batch_size,
           save_path,
-          project_name):
+          project_name,
+          pretrained=False):
     '''
     Function for training and validating
     '''
@@ -44,7 +45,10 @@ def train(train_dataloader,
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
             optimizer.zero_grad()
-            outputs = model(inputs).logits
+            if pretrained:
+                outputs = model(inputs).logits
+            else:
+                outputs = model(inputs)
             loss = criterion(outputs, labels)
             loss.backward()
             optimizer.step()
@@ -63,7 +67,10 @@ def train(train_dataloader,
         model.eval()
         for i, data in enumerate(data_loader, 0):
             inputs, labels = data[0].to(device), data[1].to(device)
-            outputs = model(inputs).logits
+            if pretrained:
+                outputs = model(inputs).logits
+            else:
+                outputs = model(inputs)
             loss = criterion(outputs, labels)
             running_verification += torch.eq(torch.max(outputs, 1)[1], labels).sum()
             loss_verification += loss.item()
@@ -108,6 +115,7 @@ def main():
     parser.add_argument('--project', type=str, default='proj_cifar10', help='Specify project name to wandb')
     parser.add_argument('--img', type=str, default='./40410814_fba3837226_n.jpg', help='Give a image file')
     parser.add_argument('--query-id', type=int, default=48, help='query index for attention maps')
+    parser.add_argument('--pretrained', type=bool, default=False)
     args = parser.parse_args()
 
     # Get cpu, gpu or mps device for training.
@@ -151,7 +159,7 @@ def main():
 
     model.to(device)
     criterion = torch.nn.CrossEntropyLoss()
-    optimizer = torch.optim.SGD(model.parameters(), lr=0.001, momentum=0.9)
+    optimizer = torch.optim.SGD(model.parameters(), lr=3e-4, momentum=0.9)
     train(train_dataloader,
           val_dataloader,
           device,
@@ -161,7 +169,8 @@ def main():
           args.epochs,
           args.batch_size,
           args.path,
-          args.project)
+          args.project,
+          pretrained=args.pretrained)
     print('Finished Training')
     model.load_state_dict(torch.load(args.path))
 
