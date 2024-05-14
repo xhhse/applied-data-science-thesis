@@ -8,7 +8,7 @@ import torch.nn.functional as F
 import numpy as np
 
 class LogisticRegression(torch.nn.Module):
-    def __init__(self, n_inputs, n_outputs, classifier='gap', dimensions = None):
+    def __init__(self, n_inputs, n_outputs, classifier='unpooled', dimensions = None):
         super().__init__()
         # final_conv = nn.Conv2d(n_inputs, n_outputs, kernel_size=1)
         # self.classifier = nn.Sequential(
@@ -19,6 +19,8 @@ class LogisticRegression(torch.nn.Module):
         # )
         self.classifier = classifier
         self.flatten = Rearrange('N C D -> N (C D)')
+        if classifier=='unpooled':
+            n_inputs = 196*n_inputs
         if dimensions:
             self.linear = nn.Sequential(
                     torch.nn.Linear(n_inputs, dimensions),
@@ -32,12 +34,16 @@ class LogisticRegression(torch.nn.Module):
         # x = self.classifier(x)
         if self.classifier == 'gap':
             x = torch.mean(x, dim=list(range(1, x.ndim - 1)))
+            # print(x.shape)
             # x = torch.mean(x.view(x.size(0), x.size(1), -1), dim=2)
         elif self.classifier == 'token':
             x = x[:,0]
+            # x = self.flatten(x)
+        elif self.classifier == 'unpooled':
+            # print(x.size())
             x = self.flatten(x)
         else:
-            x = self.flatten(x)
+            pass
         x = self.linear(x)
         # x = nn.functional.softmax(self.linear(x), 1)
         # x = torch.sigmoid(self.linear(x))
@@ -226,7 +232,9 @@ class TransformerBlock(nn.Module):
 
     def forward(self, x):
         x = self.msa(x) + x
+        # print(x.shape)
         x = self.mlp(x) + x
+        # print(x.shape)
         return x
 
 # class OneLayerTransformerClassifier(nn.Module):
@@ -305,8 +313,9 @@ class ViT(nn.Module):
     def forward(self, x):
         x = self.patch(x)
         x = self.trans(x)
-        x = x[:, None, :]
+        # print(x.shape)
         x = self.classifier(x)
+        # print(x.shape)
         return x
 
 def get_one_layer_transformer(

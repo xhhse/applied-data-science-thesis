@@ -434,14 +434,14 @@ def main():
         composed_transforms, classes = get_classes_transforms(args.dataset)
         find_image(model, args.path, composed_transforms, device)
     elif args.process == 'analyze':
-        # path='./data/flower_photos/tulips/132538272_63658146d9_n.jpg'
-        path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
+        path = './data/flower_photos/tulips/132538272_63658146d9_n.jpg'
+        # path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
         # path = './data/flower_photos/sunflowers/1043442695_4556c4c13d_n.jpg'
         # path = './data/flower_photos/sunflowers/14741813010_5d44e33088_n.jpg'
         # path = 'test.png'
         # path = './data/flower_photos/roses/7865295712_bcc94d120c.jpg'
         composed_transforms, classes = get_classes_transforms(args.dataset)
-        cluster_method = 'louvain'
+        cluster_method = 'infomap'
         with torch.no_grad():
             directory = 'result'
             dir_path = os.path.dirname(os.path.realpath(__file__))
@@ -625,7 +625,7 @@ def main():
         # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
     elif args.process == 'plot_clustering':
         model.load_state_dict(torch.load(args.path))
-        true_label, pred_label = test(test_dataloader, device, model, classes, operation=args.process)
+        true_label, pred_label = test(test_dataloader, device, model, classes)
         img_path = torch.load('test_image.pth')
         correct_pred, incorrect_pred = get_label_pairs(args.label_pair, img_path, true_label, pred_label)
         print(correct_pred, incorrect_pred)

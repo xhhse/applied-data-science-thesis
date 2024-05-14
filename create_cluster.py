@@ -491,6 +491,8 @@ def get_threshold(adjacency_matrix):
     im_label = im_label[id:]
     node_list = node_list[id:]
     id_k = np.where(np.array(k) < 10)[0]
+    print(Q_value)
+    print(id_k)
     max_Q = np.max([Q_value[i] for i in id_k])
     best_thres_id = int(np.where(Q_value == max_Q)[0][0])
 
@@ -505,7 +507,7 @@ def get_threshold(adjacency_matrix):
     return threshold_list[best_thres_id], Q_value[best_thres_id], label_list, node_list[best_thres_id]
 
 def infomap(adjacency_matrix):
-    adjacency_matrix = adjacency_matrix[1:, 1:]
+    # adjacency_matrix = adjacency_matrix[1:, 1:]
     thres, Q_value, lable_list, node_list = get_threshold(adjacency_matrix)
     return thres, Q_value, lable_list, node_list
 
@@ -521,7 +523,7 @@ def draw_spring(G, com):
     plt.show()
 
 def louvain(adjacency_matrix):
-    adjacency_matrix = adjacency_matrix[1:, 1:]
+    # adjacency_matrix = adjacency_matrix[1:, 1:]
     Q_value = []
     threshold_list = []
     k = []
