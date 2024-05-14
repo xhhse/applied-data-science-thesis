@@ -31,7 +31,6 @@ def plot_labels(image, label_list, number_blocks):
     labels = set(label_list)
     print('Number of clusters:', len(labels))
     for label in labels:
-        print(label)
         fig = plt.figure(figsize=(6, 6))
         m, n = 14, 14
         subfigs = fig.subfigures(ncols=m, nrows=n)

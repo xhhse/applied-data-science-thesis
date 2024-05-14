@@ -10,7 +10,7 @@ from create_cluster import create_cluster
 import matplotlib.pyplot as plt
 import numpy as np
 import random
-from model import ViT, get_logreg_model
+from model import ViT, get_logreg_model, ViT_study
 from PIL import Image
 import numpy as np
 from sklearn.metrics import confusion_matrix
@@ -124,6 +124,8 @@ def extract_attention_vit(device: str, data: torch.Tensor, model: ViT) -> list[t
         plot_titles.append(f'Out layer {i}')
         after_mlp = layer.msa.forward(patches)
         plot_titles.append(f'MLP layer {i}')
+        plt.imshow(after_mlp.detach().cpu().squeeze())
+        plt.show()
         weights_for_layers.append(weights)
         ts.append(get_histogram(after_mlp, 0))
     n_ts = len(ts)
@@ -434,14 +436,15 @@ def main():
         composed_transforms, classes = get_classes_transforms(args.dataset)
         find_image(model, args.path, composed_transforms, device)
     elif args.process == 'analyze':
-        path = './data/flower_photos/tulips/132538272_63658146d9_n.jpg'
-        # path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
+        model.eval()
+        # path='./data/flower_photos/tulips/132538272_63658146d9_n.jpg'
+        path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
         # path = './data/flower_photos/sunflowers/1043442695_4556c4c13d_n.jpg'
         # path = './data/flower_photos/sunflowers/14741813010_5d44e33088_n.jpg'
         # path = 'test.png'
         # path = './data/flower_photos/roses/7865295712_bcc94d120c.jpg'
         composed_transforms, classes = get_classes_transforms(args.dataset)
-        cluster_method = 'infomap'
+        cluster_method = 'louvain'
         with torch.no_grad():
             directory = 'result'
             dir_path = os.path.dirname(os.path.realpath(__file__))
@@ -478,10 +481,45 @@ def main():
             single = [rearrange(input_image, 'H W C -> 1 H W C'), torch.Tensor(1)]
             att_weights = get_attention(device, single, model)
             mat = att_weights[0][0][0]
+            plt.imshow(mat.detach().cpu())
+            plt.show()
             threshold, Q_value, label, node_list = create_cluster(mat.cpu(), cluster_method, 3, f'./images/{0}/cluster_{0}.png')
             transformed_image = rearrange(undo_tfs(tensorimage).cpu().squeeze(), 'C H W -> H W C')
             plot_labels(np.array(transformed_image), label, number_blocks=14)
 
+    elif args.process == 'study_tokens':
+        path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
+        composed_transforms, classes = get_classes_transforms(args.dataset)
+        #running_time = 100
+
+        with torch.no_grad():
+            model.eval()
+            image = Image.open(path)
+            mean = np.asarray([0.46545458, 0.4257078, 0.3047903])
+            std = np.asarray([0.297482, 0.26868078, 0.29245248])
+            #random.seed(1)
+
+            tfs = composed_transforms['val']
+            tensorimage = tfs(image).unsqueeze(0).to(device)
+            logits = model(tensorimage).cpu()[0]
+
+            print('Without removing', logits)
+
+            model_token = ViT_study(image_size,
+                                    patch_size,
+                                    args.dimensions,
+                                    args.depth,
+                                    heads=args.heads,
+                                    emb_drop=args.emb_drop,
+                                    num_classes=n_classes)
+
+            model_token.load_state_dict(torch.load(args.path))
+            model_token.to(device)
+            model_token.eval()
+
+            logits = model_token(tensorimage).cpu()[0]
+
+            print('Removing: ', logits)
 
 
 
@@ -625,7 +663,7 @@ def main():
         # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
     elif args.process == 'plot_clustering':
         model.load_state_dict(torch.load(args.path))
-        true_label, pred_label = test(test_dataloader, device, model, classes)
+        true_label, pred_label = test(test_dataloader, device, model, classes, operation=args.process)
         img_path = torch.load('test_image.pth')
         correct_pred, incorrect_pred = get_label_pairs(args.label_pair, img_path, true_label, pred_label)
         print(correct_pred, incorrect_pred)

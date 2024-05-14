@@ -318,6 +318,118 @@ class ViT(nn.Module):
         # print(x.shape)
         return x
 
+class TransformerBlock_embedding(nn.Module):
+    '''
+    Transformer block
+    Args:
+        dimensions: The embedding dimensions
+        perceptron_drop: The dropout rate for the mlp
+        attn_drop = The dropout rate for the attention layer
+        hidden_size: The hidden size
+        heads: Number of attention heads.
+    '''
+    def __init__(self,
+                 dimensions = 768,
+                 perceptron_drop = 0.1,
+                 attn_drop = 0.0,
+                 hidden_size = 3072,
+                 heads = 12,
+                 impl = 'PyTorch'):
+        super().__init__()
+
+        if impl == 'PyTorch':
+            self.msa = MultiHeadSelfAttentionBlock(
+                    dimensions=dimensions,
+                    num_heads=heads,
+                    attn_dropout=attn_drop)
+        else:
+            self.msa = Attention(
+                    dim=dimensions,
+                    heads=heads,
+                    dropout=attn_drop,
+                    need_weights=False
+            )
+
+        self.mlp = Perceptron(
+                embedding_dims=dimensions,
+                size=hidden_size,
+                dropout=perceptron_drop)
+
+    def forward(self, x):
+        import numpy as np
+        y = self.msa(x)
+        community = torch.load('community.pth')
+        x = y + x
+        keep_id = 6
+        remove_list = sum([list(community[i]) for i in range(len(community)) if i != keep_id], [])
+        for i in remove_list:
+            x[0, i, :] = 0
+        x = self.mlp(x) + x
+        torch.save(x, 'embedding.pth')
+        print(x.shape)
+        return x
+
+
+class ViT_study(nn.Module):
+    '''
+    Vision Transformer
+    Args:
+        image_size: The size of images
+        patch_size: The size of patches
+        dimensions: The embedding dimensions
+        depth: The number of encoders
+        perceptron_drop: The dropout rate for mlp
+        attn_drop: The dropout rate for attention layer
+        emb_drop: The dropout rate for embedding
+        hidden_size: Hidden size
+        heads: The number of heads
+        num_classes: The number of classes for the input images
+    '''
+    def __init__(self,
+                 image_size,
+                 patch_size,
+                 dimensions,
+                 depth,
+                 perceptron_drop = 0.1,
+                 attn_drop = 0.0,
+                 emb_drop = 0.0,
+                 hidden_size = 3072,
+                 heads = 12,
+                 num_classes = 10):
+        super().__init__()
+
+        self.patch = PatchEmbeddingLayer(image_size, patch_size, dimensions, emb_drop)
+
+        repeated_layer = [TransformerBlock_embedding(
+            dimensions = dimensions,
+            perceptron_drop=perceptron_drop,
+            attn_drop=attn_drop,
+            hidden_size=hidden_size,
+            heads=heads)
+                          for _ in range(depth)]
+        self.trans = nn.Sequential(*repeated_layer)
+        # We need to do something when we have 0 layers of transformers.
+        if depth == 0:
+            self.trans = nn.Sequential(Perceptron(
+                    embedding_dims=dimensions,
+                    size=hidden_size,
+                    dropout=perceptron_drop))
+
+        self.classifier = LogisticRegression(dimensions, num_classes)
+        # nn.Sequential(
+                  # nn.LayerNorm(dimensions),
+                  # nn.Linear(in_features=dimensions,
+                  #           out_features=num_classes))
+
+    def forward(self, x):
+        x = self.patch(x)
+        x = self.trans(x)
+        x = x[:, None, :]
+        x = self.classifier(x)
+        return x
+
+
+
 def get_one_layer_transformer(
                  image_size,
                  patch_size,

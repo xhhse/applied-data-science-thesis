@@ -427,14 +427,14 @@ def threshold_plot(threshold_list, Q_value, k, best_thres):
     plt.close(fig)
 
 def get_threshold(adjacency_matrix):
-    #adj = adjacency_matrix.detach().numpy().T
     Q_value = []
     threshold_list = []
     k = []
     node_list = []
     im_label = []
+    com = []
     for h in range(1, 50):
-        adj = adjacency_matrix.detach().numpy().T
+        adj= adjacency_matrix.detach().numpy().T.copy()
         threshold_value = h / 1960
         for i, row in enumerate(adj):
             row[row <= threshold_value] = 0
@@ -471,6 +471,7 @@ def get_threshold(adjacency_matrix):
         for i in label:
             communities.append(set(np.where(labels == i)[0]))
         try:
+            com.append(communities)
             Q = nx.community.modularity(g, communities)
             Q_value.append(Q)
             threshold_list.append(threshold_value)
@@ -490,19 +491,20 @@ def get_threshold(adjacency_matrix):
     k = k[id:]
     im_label = im_label[id:]
     node_list = node_list[id:]
+    com = com[id:]
     id_k = np.where(np.array(k) < 10)[0]
-    print(Q_value)
-    print(id_k)
     max_Q = np.max([Q_value[i] for i in id_k])
     best_thres_id = int(np.where(Q_value == max_Q)[0][0])
 
     label_list = []
+
     for node, label in sorted(im_label[best_thres_id].items()):
          label_list.append(label)
 
     best_thres = threshold_list[best_thres_id]
 
     threshold_plot(threshold_list, Q_value, k, best_thres)
+    torch.save(com[best_thres_id], 'community.pth')
 
     return threshold_list[best_thres_id], Q_value[best_thres_id], label_list, node_list[best_thres_id]
 
@@ -523,14 +525,14 @@ def draw_spring(G, com):
     plt.show()
 
 def louvain(adjacency_matrix):
-    # adjacency_matrix = adjacency_matrix[1:, 1:]
     Q_value = []
     threshold_list = []
     k = []
     label = []
     for h in range(1, 50):
-        adj = adjacency_matrix.detach().numpy().T
-        threshold_value = h / 1960
+        #adj = adjacency_matrix.detach().numpy().T
+        adj= adjacency_matrix.detach().numpy().T.copy()
+        threshold_value = h / 196
         threshold_list.append(threshold_value)
         for i, row in enumerate(adj):
             row[row <= threshold_value] = 0
@@ -544,13 +546,13 @@ def louvain(adjacency_matrix):
         k.append(len(com))
         Q = nx.community.modularity(g, com)
         Q_value.append(Q)
-
     id_k = np.where(np.array(k) < 10)[0]
     max_Q = np.max([Q_value[i] for i in id_k])
     best_thres_id = int(np.where(Q_value == max_Q)[0][0])
     node_cluster = []
     label_list = np.zeros(196)+1000
     label_no = 0
+    torch.save(label[best_thres_id], 'community.pth')
     for i in label[best_thres_id]:
         node_cluster.append(len(i))
         for j in i:
@@ -566,12 +568,11 @@ def louvain(adjacency_matrix):
 
     np.fill_diagonal(adj, 0)
     G = nx.from_numpy_array(adj, create_using=nx.DiGraph)
-
+    print('number of edges', len(G.edges))
     draw_spring(G, list(label[best_thres_id]))
     return thres, Q_value, label_list, node_cluster
 
 def label_propagation(adjacency_matrix):
-    adjacency_matrix = adjacency_matrix[1:, 1:]
     Q_value = []
     threshold_list = []
     k = []
@@ -618,14 +619,13 @@ def label_propagation(adjacency_matrix):
     return thres, Q_value, label_list, node_cluster
 
 def greedy_modularity(adjacency_matrix):
-    adjacency_matrix = adjacency_matrix[1:, 1:]
     Q_value = []
     threshold_list = []
     k = []
     label = []
     for h in range(1, 50):
         adj = adjacency_matrix.detach().numpy().T
-        threshold_value = h / 1960
+        threshold_value = h / 196
         threshold_list.append(threshold_value)
         for i, row in enumerate(adj):
             row[row <= threshold_value] = 0
