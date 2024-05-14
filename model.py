@@ -424,7 +424,6 @@ class ViT_study(nn.Module):
     def forward(self, x):
         x = self.patch(x)
         x = self.trans(x)
-        x = x[:, None, :]
         x = self.classifier(x)
         return x
 
