@@ -361,7 +361,8 @@ class TransformerBlock_embedding(nn.Module):
         community = torch.load('community.pth')
         x = y + x
         keep_id = 6
-        remove_list = sum([list(community[i]) for i in range(len(community)) if i != keep_id], [])
+        remove_list = [0,2]# sum([list(community[i]) for i in range(len(community)) if i != keep_id], [])
+        remove_list = [community[i] for i in remove_list]
         for i in remove_list:
             x[0, i, :] = 0
         x = self.mlp(x) + x

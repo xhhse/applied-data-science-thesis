@@ -195,7 +195,7 @@ def get_edge_colors(g, adj):
     return edge_colors
 
 
-def sdp(adjacency_matrix, k):
+def experiment(adjacency_matrix, k):
     adj = get_adjmatrix(adjacency_matrix)
     g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
     # nx.write_pajek(g, 'graph.pajek')
@@ -299,6 +299,86 @@ def sdp(adjacency_matrix, k):
     # # Plot using Graphviz
     # agraph.draw('weighted_digraph.png', prog='sfdp')
     return embeddings
+
+
+def sdp(adjacency_matrix, k):
+    Q_value = []
+    embeddingslist = []
+    threshold_list = []
+    k = []
+    label = []
+    crazy_thresholds = np.linspace(np.min(adjacency_matrix.numpy()), np.percentile(adjacency_matrix.numpy(), 80), 550)
+    crazy_thresholds = crazy_thresholds[:-50]
+    for h in crazy_thresholds: #range(1, 50):
+        #adj = adjacency_matrix.detach().numpy().T
+        adj = adjacency_matrix.detach().numpy().T.copy()
+        threshold_value = h# / 1960
+        threshold_list.append(threshold_value)
+        for i, row in enumerate(adj):
+            row[row <= threshold_value] = 0
+
+        np.fill_diagonal(adj, 0)
+        g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+        max_diff, eigen_values, embeddings = sdpclustering.get_embeddings(g, 40, 100, 0, None)
+        # print(embeddings)
+        embeddingslist.append(embeddings)
+        hdb = HDBSCAN(min_cluster_size=17)
+        hdb.fit(embeddings)
+        com_dict = dict()
+        # print(hdb.labels_)
+        for ila,la in enumerate(hdb.labels_):
+            if la in com_dict:
+                com_dict[la].append(ila)
+            else:
+                com_dict[la] = [ila]
+        # com = hdb.labels_
+        # print(com_dict.values())
+        com = list(com_dict.values())
+
+        label.append(com)
+        k.append(len(com))
+        # print(com)
+        Q = nx.community.modularity(g, com)
+        Q_value.append(Q)
+    id_k = np.where(np.array(k) < 10)[0]
+    max_Q = np.max([Q_value[i] for i in id_k])
+    best_thres_id = int(np.where(Q_value == max_Q)[0][0])
+    node_cluster = []
+    label_list = np.zeros(196)+1000
+    label_no = 0
+    torch.save(label[best_thres_id], 'community.pth')
+    for i in label[best_thres_id]:
+        node_cluster.append(len(i))
+        for j in i:
+            label_list[j] = label_no
+        label_no += 1
+    thres = threshold_list[best_thres_id]
+    best_thres = threshold_list[best_thres_id]
+    best_embedding = np.asarray(embeddingslist[best_thres_id])
+
+    color = np.zeros(196)
+    for i, c in enumerate(label[best_thres_id]):
+        for j in c:
+            color[j] = i
+
+    fig = plt.figure()
+    # ax = fig.add_subplot(projection='3d')
+    ax =fig.add_subplot()
+    print(color)
+    ax.scatter(best_embedding[:,0], best_embedding[:,1], c = color)# , best_embedding[:,2])
+    plt.show()
+
+
+    threshold_plot(threshold_list, Q_value, k, best_thres)
+    adj = adjacency_matrix.detach().numpy().T
+    for i, row in enumerate(adj):
+        row[row <= thres] = 0
+
+    np.fill_diagonal(adj, 0)
+    G = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+    print('number of edges', len(G.edges))
+    draw_spring(G, list(label[best_thres_id]))
+    return thres, Q_value, label_list, node_cluster
 
 def get_threshold_k(adjacency_matrix):
     adj = adjacency_matrix.detach().numpy().T
@@ -422,7 +502,7 @@ def threshold_plot(threshold_list, Q_value, k, best_thres):
     ax2.tick_params(axis='y', labelcolor='red')
     ax2.axvline(x=best_thres, color='black', label='Best threshold')
     ax2.legend()
-    plt.savefig('./result/threshold.jpg')
+    plt.savefig('./result/threshold.png', dpi=600)
     plt.show()
     plt.close(fig)
 
@@ -433,9 +513,9 @@ def get_threshold(adjacency_matrix):
     node_list = []
     im_label = []
     com = []
-    for h in range(1, 50):
+    for h in range(1, 20):
         adj= adjacency_matrix.detach().numpy().T.copy()
-        threshold_value = h / 1960
+        threshold_value = h / 196
         for i, row in enumerate(adj):
             row[row <= threshold_value] = 0
 
@@ -485,15 +565,10 @@ def get_threshold(adjacency_matrix):
             raise RuntimeError("Oops! You code ran into an error!")
         except Exception:
             pass
-    id = [i for i, e in enumerate(k) if e > 1][0] - 1
-    Q_value = Q_value[id:]
-    threshold_list = threshold_list[id:]
-    k = k[id:]
-    im_label = im_label[id:]
-    node_list = node_list[id:]
-    com = com[id:]
-    id_k = np.where(np.array(k) < 10)[0]
-    max_Q = np.max([Q_value[i] for i in id_k])
+    print(k)
+    # id = [i for i, e in enumerate(k) if e > 1][0] - 1
+    id = np.where(np.array(k) < 10)[0]
+    max_Q = np.max([Q_value[i] for i in id])
     best_thres_id = int(np.where(Q_value == max_Q)[0][0])
 
     label_list = []
@@ -532,7 +607,7 @@ def louvain(adjacency_matrix):
     for h in range(1, 50):
         #adj = adjacency_matrix.detach().numpy().T
         adj= adjacency_matrix.detach().numpy().T.copy()
-        threshold_value = h / 196
+        threshold_value = h / 1960
         threshold_list.append(threshold_value)
         for i, row in enumerate(adj):
             row[row <= threshold_value] = 0
@@ -544,6 +619,7 @@ def louvain(adjacency_matrix):
 
         label.append(com)
         k.append(len(com))
+        print(com)
         Q = nx.community.modularity(g, com)
         Q_value.append(Q)
     id_k = np.where(np.array(k) < 10)[0]

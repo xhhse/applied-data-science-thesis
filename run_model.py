@@ -391,6 +391,7 @@ def main():
         # image_width = input_tensor.shape[3]
         # image_channels = input_tensor.shape[1]
 
+    image_height, image_width, image_channels = get_image_size(test_dataloader)
     image_size = (image_height, image_width, image_channels)
     patch_size = (args.patch_height, args.patch_width)
     print(n_classes)
@@ -438,13 +439,17 @@ def main():
     elif args.process == 'analyze':
         model.eval()
         # path='./data/flower_photos/tulips/132538272_63658146d9_n.jpg'
-        path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
+        path = './data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg' # The sunflower
+        # path='./data/flower_photos/tulips/14957470_6a8c272a87_m.jpg' # The tulips
+        # path = './data/flower_photos/roses/6241886381_cc722785af.jpg' # Rose 1
+        # path = './data/flower_photos/roses/16051111039_0f0626a241_n.jpg' # Rose 2
+        # Terrible image
         # path = './data/flower_photos/sunflowers/1043442695_4556c4c13d_n.jpg'
         # path = './data/flower_photos/sunflowers/14741813010_5d44e33088_n.jpg'
         # path = 'test.png'
         # path = './data/flower_photos/roses/7865295712_bcc94d120c.jpg'
         composed_transforms, classes = get_classes_transforms(args.dataset)
-        cluster_method = 'louvain'
+        cluster_method = 'sdp'
         with torch.no_grad():
             directory = 'result'
             dir_path = os.path.dirname(os.path.realpath(__file__))
@@ -498,6 +503,26 @@ def main():
             mean = np.asarray([0.46545458, 0.4257078, 0.3047903])
             std = np.asarray([0.297482, 0.26868078, 0.29245248])
             #random.seed(1)
+            linear_weights = model.classifier.linear.weight.detach().cpu()
+            # print(model.classifier.linear.weight.shape)
+            # plt.imshow()
+            # ax = plt.gca()
+            # ax.set_xlim([0, 100])
+            # ax.set_ylim([0.0, 5.0])
+            # plt.tight_layout()
+            # plt.show()
+            we = rearrange(linear_weights, 'p (q n)  -> n (q p)', n=196)
+            for i in we:
+                print(np.linalg.norm(i))
+            res = np.zeros((196, 196))
+            for ri0, rd0 in enumerate(we):
+                for ri1, rd1 in enumerate(we):
+                    res[ri0][ri1] = np.inner(rd0, rd1) / (np.linalg.norm(rd0) * np.linalg.norm(rd0))
+            # for i in range(196):
+            #     res[i][i] = 0.214
+            plt.imshow(res)
+            plt.colorbar()
+            plt.show()
 
             tfs = composed_transforms['val']
             tensorimage = tfs(image).unsqueeze(0).to(device)
@@ -663,11 +688,73 @@ def main():
         # optimizer = optim.AdamW(model.parameters(), lr=0.0001)
     elif args.process == 'plot_clustering':
         model.load_state_dict(torch.load(args.path))
-        true_label, pred_label = test(test_dataloader, device, model, classes, operation=args.process)
+        true_label, pred_label = test(test_dataloader, device, model, classes)
         img_path = torch.load('test_image.pth')
         correct_pred, incorrect_pred = get_label_pairs(args.label_pair, img_path, true_label, pred_label)
         print(correct_pred, incorrect_pred)
         plot_clusterings(incorrect_pred, correct_pred, device, model, args.heads)
+    elif args.process == 'plot_graph':
+        import networkx as nx
+        path = r'./data/flower_photos/sunflowers/1022552002_2b93faf9e7_n.jpg'
+        # path = r'./data/flower_photos/tulips/14957470_6a8c272a87_m.jpg'
+        # threshold = 0.00510204081632653
+        threshold = 0.025510204081632654
+        image = Image.open(path)
+        # randomnoise = np.random.normal(0, 1, (244,244,3))
+        #matrix = np.random.randint(256, size=(244,244,3))
+        #image = Image.fromarray(matrix.astype(np.uint8))
+        # plt.imshow(image)
+        # plt.show()
+
+        mean = [0.46545458, 0.4257078, 0.3047903]
+        std = [0.297482, 0.26868078, 0.29245248]
+        seed = 1
+        random.seed(seed)
+        torch.manual_seed(seed)
+        tfs = transforms.Compose([transforms.RandomResizedCrop(224),
+                                         transforms.ToTensor(),
+                                         transforms.Normalize(mean, std)])
+        tensorimage = tfs(image)
+
+        # tensorimage = next(iter(test_dataloader))[0][0]
+        single = [rearrange(tensorimage, 'H W C -> 1 H W C') , torch.Tensor(1)]
+        att_weights = get_attention(device, single, model)
+        mat = att_weights[0][0][0]
+        adj = mat.cpu().detach().numpy().T.copy()
+        adj[adj < threshold] = 0
+        g = nx.from_numpy_array(adj, create_using=nx.DiGraph)
+        model.load_state_dict(torch.load(args.path))
+        pos = nx.nx_agraph.graphviz_layout(g, prog='sfdp', root=None)
+        colors_list = [(0.0000, 0.1262, 0.3015), (0.4790, 0.4767, 0.4691), (1.0000, 0.9169, 0.2731)] #list(mcd.XKCD_COLORS.values())
+        community = torch.load('community.pth')
+        labels = np.zeros(196, dtype=np.uint64)
+        for com_i, com in enumerate(community):
+            for in_com_ind in com:
+                labels[in_com_ind] = com_i
+
+        c = [colors_list[i] for i in labels]
+        cmap = sns.color_palette("plasma", as_cmap=True)
+        max_val = np.max(adj)
+        min_val = np.min(adj)
+        diff_val = max_val-min_val
+        edge_colors = list()
+        edge_color_dict = dict()
+        for u,v,a in g.edges(data=True):
+            color = cmap((a['weight']-min_val)/diff_val)
+            edge_colors.append(color)
+            # r,g,b,a = color
+            # a['color'] = f'#{round(255*r):02x}{round(255*g):02x}{round(255*b):02x}'
+            edge_color_dict[(u,v)] = color
+        # print(edge_color_dict)
+        # nx.set_edge_attributes(g, edge_color_dict)
+        nx.draw(g, pos=pos, arrows=True, node_color=labels, edge_color=edge_colors, with_labels=True)
+        # edge_labels=dict([((u,v,),round(d['weight'],2))
+        #              for u,v,d in g.edges(data=True)])
+        # nx.draw_networkx_edge_labels(g,pos,edge_labels=edge_labels)
+        # plt.savefig('thegraph3.png', dpi=1200
+        new_path = path.replace('/', '').replace(',', '') + '.png'
+        print(new_path)
+        plt.savefig(new_path, dpi=300)
 
 
 if __name__ == '__main__':

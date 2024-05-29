@@ -18,7 +18,7 @@ def get_transforms(data_set):
     if data_set == 'cifar10':
         cifar_tfs = v2.Compose([AutoAugment(policy=AutoAugmentPolicy.CIFAR10), ToTensor()])
         return {'train': cifar_tfs, 'val': cifar_tfs, 'test': cifar_tfs}
-    elif data_set == 'cinic_10':
+    elif data_set == 'cinic10':
         cinic_mean = [0.47889522, 0.47227842, 0.43047404]
         cinic_std = [0.24205776, 0.23828046, 0.25874835]
         cinic_tf = transforms.Compose([
@@ -146,12 +146,12 @@ def get_cinic10_data(batch_size):
     test_folder = './data/test'
     val_folder = './data/valid'
     composed_transforms = get_transforms('cinic10')
-    composed_transforms = composed_transforms['train']
+    print(composed_transforms)
     classes = get_classes('cinic10')
 
-    train_data = ImageFolder(root=train_folder, transform=composed_transforms)
-    test_data = ImageFolder(root=test_folder, transform=composed_transforms)
-    val_data = ImageFolder(root=val_folder, transform=composed_transforms)
+    train_data = ImageFolder(root=train_folder, transform=composed_transforms['train'])
+    test_data = ImageFolder(root=test_folder, transform=composed_transforms['test'])
+    val_data = ImageFolder(root=val_folder, transform=composed_transforms['val'])
 
     # Create dataloaders for the Train and Test datasets
     train_dataloader = DataLoader(train_data, shuffle= True, batch_size=batch_size)
